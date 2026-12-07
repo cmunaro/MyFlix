@@ -25,7 +25,7 @@ from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
-    BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
+    ARTIST_TRACK_PAGE_SIZE, BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, home_quick_picks, public_playlist_header,
 )
 from .vibravid import VibraVid, VibraVidError
@@ -353,7 +353,9 @@ def create_app(config=None):
             category = None
         playlist = request.args.get("playlist", "")
         playlist = playlist if not collection and re.fullmatch(r"[a-zA-Z0-9]{22}", playlist) else None
-        offset = max(0, request.args.get("offset", 0, type=int)) if playlist or collection == "liked" else 0
+        artist = request.args.get("artist", "")
+        artist = artist if not (collection or playlist) and re.fullmatch(r"[a-zA-Z0-9]{22}", artist) else None
+        offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
         embed_url = ""
         error = ""
         if link:
@@ -363,8 +365,8 @@ def create_app(config=None):
             )
             if match:
                 kind, identity = match.groups()
-                if kind == "playlist" and request.args.get("play") != "1":
-                    return redirect(url_for("spotify", category=category, playlist=identity))
+                if kind in ("playlist", "artist") and request.args.get("play") != "1":
+                    return redirect(url_for("spotify", category=category, **{kind: identity}))
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
             else:
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
@@ -420,6 +422,18 @@ def create_app(config=None):
                         browse_notice = "Spotify returned no songs on this page."
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this playlist’s songs. Try again."
+        elif artist and not embed_url:
+            list_title = "Spotify artist"
+            if not grant:
+                browse_notice = "Sign in to browse this artist’s songs."
+                collection_consent = True
+            else:
+                try:
+                    list_title, list_artwork, tracks, more_tracks = spotify_pairs.artist_tracks(grant, artist, offset)
+                    if not tracks:
+                        browse_notice = "Spotify returned no songs on this page."
+                except SpotifyAuthError:
+                    browse_notice = "Spotify couldn’t load this artist’s songs. You can still open the artist player."
         elif grant and not embed_url and category != "album":
             try:
                 personal_shelves, discover, suggestions, unavailable = spotify_pairs.home(grant)
@@ -438,9 +452,10 @@ def create_app(config=None):
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
-            spotify_browse_notice=browse_notice, collection=collection, playlist=playlist,
+            spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
-            track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE, collection_consent=collection_consent,
+            track_offset=offset or None, track_page_size=ARTIST_TRACK_PAGE_SIZE if artist else TRACK_PAGE_SIZE,
+            collection_consent=collection_consent,
         ), 400 if error else 200
 
     @app.get("/")

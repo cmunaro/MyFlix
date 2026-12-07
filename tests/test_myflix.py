@@ -168,6 +168,7 @@ class MyFlixTest(unittest.TestCase):
             self.assertNotIn(b'data-media-id="37i9dQZF1E000000000001"', picks)
             self.assertIn(b"Recently played album", picks)
             self.assertIn(b"Recently played artist", picks)
+            self.assertIn(b'href="/spotify?artist=1Xyo4u8uXC1ZmMpatF05PJ"', picks)
             self.assertIn(b"collection=liked", picks)
             self.assertIn(b'https://mosaic.scdn.co/image/private-cover', home.data)
             self.assertNotIn(b"renewed-token", home.data)
@@ -210,6 +211,34 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b"data-vertical-rail", page.data)
         self.assertIn(b"Play playlist", page.data)
         self.assertIn(b"still open its player", page.data)
+        ben_harper = "45lorWzrKLxfKlWpV7r9CN"
+        artist_link = f"https://open.spotify.com/artist/{ben_harper}"
+        old_artist_link = tv.get("/spotify", query_string={"link": artist_link})
+        self.assertEqual(old_artist_link.location, f"/spotify?artist={ben_harper}")
+        search = {"tracks": {"items": [
+            {"id": "0VjIjW4GlUZAMYd2vXMi3b", "name": "Other artist",
+             "artists": [{"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Other artist"}]},
+            {"id": "11dFghVXANMlKmJXsNCbNl", "name": "Artist song",
+             "artists": [{"id": ben_harper, "name": "Ben Harper"}]},
+        ], "next": "next-page"}}
+        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "Ben Harper"}, search]) as upstream:
+            page = tv.get(old_artist_link.location)
+        self.assertIn(b'data-vertical-rail aria-label="Ben Harper"', page.data)
+        self.assertIn(b">Artist song<", page.data)
+        self.assertNotIn(b"Other artist", page.data)
+        self.assertNotIn(b"Date added", page.data)
+        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10"'.encode(), page.data)
+        path, query = upstream.call_args.args[1].split("?", 1)
+        self.assertEqual(path, "/v1/search")
+        self.assertEqual(parse_qs(query), {
+            "q": ['artist:"Ben Harper"'], "type": ["track"], "limit": ["10"], "offset": ["0"],
+        })
+        player = tv.get("/spotify", query_string={
+            "artist": ben_harper, "offset": 10, "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
+        })
+        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10" data-tv-back'.encode(), player.data)
+        player = tv.get("/spotify", query_string={"artist": ben_harper, "play": 1, "link": artist_link})
+        self.assertIn(f'data-src="https://open.spotify.com/embed/artist/{ben_harper}?'.encode(), player.data)
         self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
         self.assertNotIn(b"Example listener", tv.get("/spotify").data)
         self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "expired")

@@ -27,6 +27,7 @@ SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-c
                   "user-read-recently-played", "user-library-read")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
+ARTIST_TRACK_PAGE_SIZE = 10
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,7 @@ class SpotifyAccounts:
         self.cached_home = lru_cache(maxsize=32)(self._home)
         self.cached_liked = lru_cache(maxsize=32)(self._liked)
         self.cached_playlist = lru_cache(maxsize=32)(self._playlist)
+        self.cached_artist = lru_cache(maxsize=32)(self._artist)
 
     def create(self, browser):
         now = int(time.time())
@@ -212,6 +214,7 @@ class SpotifyAccounts:
         self.cached_home.cache_clear()
         self.cached_liked.cache_clear()
         self.cached_playlist.cache_clear()
+        self.cached_artist.cache_clear()
 
     def home(self, browser):
         return self.cached_home(browser, int(time.monotonic() // 90))
@@ -221,6 +224,9 @@ class SpotifyAccounts:
 
     def playlist_tracks(self, browser, identity, offset):
         return self.cached_playlist(browser, identity, offset, int(time.monotonic() // 90))
+
+    def artist_tracks(self, browser, identity, offset):
+        return self.cached_artist(browser, identity, offset, int(time.monotonic() // 90))
 
     def discover_weekly(self, browser):
         return self._authorized(browser, _find_discover_weekly)
@@ -265,6 +271,9 @@ class SpotifyAccounts:
     def _playlist(self, browser, identity, offset, _cache_window):
         return self._authorized(browser, _playlist_page, identity, offset)
 
+    def _artist(self, browser, identity, offset, _cache_window):
+        return self._authorized(browser, _artist_page, identity, offset)
+
 
 @dataclass(frozen=True)
 class SpotifyTrack:
@@ -282,7 +291,10 @@ def _track_page(token, path, offset):
     result = _spotify_json("api.spotify.com", path + "?" + urlencode({
         "limit": TRACK_PAGE_SIZE, "offset": offset,
     }), token=token)
-    items = result.get("items")
+    return _track_rows(result.get("items"), offset), bool(result.get("next"))
+
+
+def _track_rows(items, offset):
     if not isinstance(items, list):
         raise SpotifyAuthError()
     tracks = []
@@ -314,7 +326,7 @@ def _track_page(token, path, offset):
             duration = f"{minutes}:{seconds:02d}"
         tracks.append(SpotifyTrack(number, identity, title, artists, _name(album.get("name")),
                                    added, duration, _artwork_url(album.get("images"))))
-    return tuple(tracks), bool(result.get("next"))
+    return tuple(tracks)
 
 
 def _name(value):
@@ -338,6 +350,29 @@ def _playlist_page(token, identity, offset):
             raise
         return title, artwork, (), False, False
     return title, artwork, tracks, more, True
+
+
+def _artist_page(token, identity, offset):
+    profile = _spotify_json("api.spotify.com", f"/v1/artists/{identity}", token=token)
+    title = _name(profile.get("name"))
+    if not title:
+        raise SpotifyAuthError()
+    # Development Mode keeps track search after removal of the artist top-tracks API.
+    artist_filter = title.replace('"', ' ')
+    query = urlencode({
+        "q": f'artist:"{artist_filter}"', "type": "track",
+        "limit": ARTIST_TRACK_PAGE_SIZE, "offset": offset,
+    })
+    results = _spotify_json("api.spotify.com", "/v1/search?" + query, token=token).get("tracks")
+    if not isinstance(results, dict) or not isinstance(results.get("items"), list):
+        raise SpotifyAuthError()
+    items = []
+    for track in results["items"]:
+        artists = track.get("artists") if isinstance(track, dict) else None
+        if isinstance(artists, list) and any(isinstance(artist, dict) and artist.get("id") == identity
+                                            for artist in artists):
+            items.append({"item": track})
+    return title, _artwork_url(profile.get("images")), _track_rows(items, offset), bool(results.get("next"))
 
 
 def _personal_shelves(token):

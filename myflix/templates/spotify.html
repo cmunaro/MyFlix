@@ -28,6 +28,8 @@
   {% set destination = url_for('spotify', collection=identity) %}
 {% elif kind == 'playlist' %}
   {% set destination = url_for('spotify', category=category, playlist=identity) %}
+{% elif kind == 'artist' %}
+  {% set destination = url_for('spotify', category=category, artist=identity) %}
 {% else %}
   {% set destination = url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) %}
 {% endif %}
@@ -49,7 +51,7 @@
     </div>
     <div class="spotify-actions">
       <button id="spotify-playback" type="button" data-initial-focus>Play</button>
-      <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, offset=track_offset) }}" data-tv-back>Browse</a>
+      <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, offset=track_offset) }}" data-tv-back>Browse</a>
     </div>
     <p id="spotify-status" role="status">Loading Spotify…</p>
   </section>
@@ -95,7 +97,7 @@
   {% endfor %}
   {% endif %}
 
-  {% if not collection and not playlist %}
+  {% if not collection and not playlist and not artist %}
   <form class="tv-search spotify-link-form" method="get" action="{{ url_for('spotify') }}">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label for="spotify-link">Open a Spotify link</label>
