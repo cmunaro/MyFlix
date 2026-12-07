@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ session.csrf }}">
   <title>{% block title %}MyFlix{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='tv.css', v='spotify-tv') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tv.css', v='spotify-tv-2') }}">
   <script src="{{ url_for('static', filename='tv.js', v='spotify-tv') }}" defer></script>
   {% if request.endpoint == 'home' %}
   <script src="{{ url_for('static', filename='notifications.js') }}" defer></script>
@@ -22,6 +22,7 @@
         <path d="M7.5 12c5.9-1.6 12.2-.9 17.4 2.2M9 17c4.9-1.2 10.1-.6 14.3 1.8M10.2 21.3c4-.9 8.1-.4 11.6 1.5" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round"/>
       </svg>
     </a>
+    {% block header_navigation %}{% endblock %}
     {% if request.endpoint != 'spotify' %}
     <a class="search-toggle" href="/?search=1" aria-label="Search library">⌕</a>
     {% if request.endpoint == 'home' %}

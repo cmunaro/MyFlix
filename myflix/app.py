@@ -22,7 +22,7 @@ from .monitoring import SeriesMonitor, episode_status, follow, library_episodes,
 from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
-from .spotify import BROWSE_SHELVES
+from .spotify import BROWSE_SHELVES, QUICK_PICKS
 from .vibravid import VibraVid, VibraVidError
 
 
@@ -213,7 +213,7 @@ def create_app(config=None):
                 error = "Enter a Spotify link to a song, album, or playlist."
         return render_template(
             "spotify.html", categories=BROWSE_SHELVES, shelves=selected_shelves or BROWSE_SHELVES,
-            category=category, embed_url=embed_url, link=link, error=error,
+            quick_picks=QUICK_PICKS, category=category, embed_url=embed_url, link=link, error=error,
         ), 400 if error else 200
 
     @app.get("/")

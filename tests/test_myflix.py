@@ -47,7 +47,7 @@ class MyFlixTest(unittest.TestCase):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
         self.assertIn(b'data-rail aria-label="Quick picks continued"', response.data)
         self.assertIn(b'id="spotify-feature-title"', response.data)
-        self.assertEqual(response.data.count(b'data-spotify-kind='), 6)
+        self.assertEqual(response.data.count(b'data-spotify-kind='), 8)
         self.assertIn(b'data-card data-media-id="4cOdK2wGLETKBW3PvgPWqT"', response.data)
         csp = response.headers["Content-Security-Policy"]
         self.assertIn("frame-src https://open.spotify.com", csp)

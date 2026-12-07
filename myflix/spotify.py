@@ -8,6 +8,7 @@ BROWSE_SHELVES = (
         ("Rock Classics", "37i9dQZF1DWXRqgorJj26U", "ab67706f00000002694bf33281695f3b7542a09a"),
         ("RapCaviar", "37i9dQZF1DX0XUsuxWHRQd", "ab67706f000000028895166680c92c7c6b049bde"),
         ("Peaceful Piano", "37i9dQZF1DX4sWSpwq3LiO", "ab67706f0000000270e1fb7db7b45809d6a80377"),
+        ("Deep Focus", "37i9dQZF1DWZeKCadgRdKQ", "ab67706f000000026020f2f6476db518ef747da4"),
     )),
     ("Albums", "album", (
         ("Discovery", "2noRn2Aes5aoNVsU6iWThc", "ab67616d00001e021e81bff9807a9e629fce5ade"),
@@ -25,3 +26,10 @@ BROWSE_SHELVES = (
         ("Time is Running Out", "2takcwOaAZWiXQijPHIx7B", "ab67616d00001e028cb690f962092fd44bbe2bf4"),
     )),
 )
+
+QUICK_PICKS = tuple(
+    (kind, *items[index])
+    for index in range(3)
+    for _, kind, items in BROWSE_SHELVES
+    if index < len(items)
+)[:8]
