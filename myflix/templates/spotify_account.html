@@ -1,0 +1,25 @@
+{% extends 'tv.html' %}
+{% block title %}Spotify account · MyFlix{% endblock %}
+{% block body_class %}tv-browse spotify-view{% endblock %}
+{% block content %}
+<div class="spotify-content">
+  <section class="spotify-detail">
+    <h1>Spotify account</h1>
+    {% if spotify_profile %}
+    <p>Signed in as <strong><bdi>{{ spotify_profile }}</bdi></strong></p>
+    {% endif %}
+    {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+    <div class="spotify-actions">
+      {% if spotify_profile %}
+      <form method="post" action="{{ url_for('spotify_sign_out') }}">
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <button>Sign out</button>
+      </form>
+      {% elif retry %}
+      <a class="button" href="{{ url_for('spotify_account') }}">Try again</a>
+      {% endif %}
+      <a class="button secondary" href="{{ url_for('spotify') }}" data-initial-focus data-tv-back>Back to Spotify</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

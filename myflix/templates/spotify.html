@@ -18,6 +18,11 @@
 </nav>
 {% endif %}
 {% endblock %}
+{% block header_actions %}
+<a class="spotify-account-link" href="{{ spotify_account_url }}"{% if spotify_profile %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
+  {{ spotify_profile or 'Sign in' }}
+</a>
+{% endblock %}
 {% macro card(kind, title, identity, artwork, shortcut=false) %}
 <a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}>
   <div class="tile-picture">

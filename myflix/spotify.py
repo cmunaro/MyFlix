@@ -1,4 +1,100 @@
-"""Public Spotify selections shown before a profile is connected."""
+"""Spotify browse selections and authorization with PKCE."""
+
+import base64
+import hashlib
+import json
+import secrets
+from dataclasses import dataclass
+from http.client import HTTPSConnection, HTTPException
+from urllib.parse import SplitResult, urlencode, urlsplit
+
+
+class SpotifyAuthError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class SpotifyOAuth:
+    client_id: str
+    callback: SplitResult
+
+    @classmethod
+    def configure(cls, client_id, redirect_uri):
+        if not client_id or not redirect_uri:
+            return None
+        callback = urlsplit(redirect_uri)
+        if (callback.path != "/spotify/callback" or callback.query or callback.fragment
+                or not callback.hostname or callback.username is not None
+                or (callback.scheme != "https"
+                    and not (callback.scheme == "http" and callback.hostname in ("127.0.0.1", "::1")))):
+            raise ValueError("Spotify callback requires HTTPS or an explicit HTTP loopback address")
+        # Reject malformed or out-of-range ports during config validation.
+        if callback.port == 0:
+            raise ValueError("Invalid Spotify callback port")
+        return cls(client_id, callback)
+
+    @property
+    def secure(self):
+        return self.callback.scheme == "https"
+
+    @property
+    def origin(self):
+        return f"{self.callback.scheme}://{self.callback.netloc}"
+
+    def start(self):
+        state = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        params = urlencode({
+            "response_type": "code", "client_id": self.client_id, "scope": "user-read-private",
+            "redirect_uri": self.callback.geturl(), "state": state,
+            "code_challenge_method": "S256", "code_challenge": challenge,
+        })
+        return f"https://accounts.spotify.com/authorize?{params}", {"state": state, "verifier": verifier}
+
+    def profile(self, code, verifier):
+        token = _spotify_json(
+            "accounts.spotify.com", "/api/token",
+            form={
+                "grant_type": "authorization_code", "code": code, "client_id": self.client_id,
+                "redirect_uri": self.callback.geturl(), "code_verifier": verifier,
+            },
+        ).get("access_token")
+        if not isinstance(token, str) or not token.isascii() or not token or len(token) > 4096:
+            raise SpotifyAuthError()
+        profile = _spotify_json("api.spotify.com", "/v1/me", token=token)
+        for field in ("display_name", "account_id", "id"):
+            name = profile.get(field)
+            if isinstance(name, str) and name.strip():
+                return name.strip()[:100]
+        raise SpotifyAuthError()
+
+
+def _spotify_json(host, path, *, form=None, token=None):
+    # Fixed hosts, TLS verification, and no redirect following for OAuth credentials.
+    connection = HTTPSConnection(host, timeout=7)
+    headers = {"Accept": "application/json"}
+    if form is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        connection.request("POST" if form is not None else "GET", path,
+                           urlencode(form) if form is not None else None, headers)
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise SpotifyAuthError()
+            raw = response.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise SpotifyAuthError()
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise SpotifyAuthError()
+        return result
+    except (OSError, ValueError, HTTPException) as error:
+        raise SpotifyAuthError() from error
+    finally:
+        connection.close()
 
 BROWSE_SHELVES = (
     ("Playlists", "playlist", (

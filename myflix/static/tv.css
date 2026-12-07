@@ -183,6 +183,19 @@
   font-size: 18px;
 }
 .tv-header .spotify-filters a[aria-current] { color: #d3efde; border-color: #9bd6b2; }
+.spotify-account-link {
+  max-width: 22vw;
+  margin-left: auto;
+  padding: 8px 16px;
+  overflow: hidden;
+  border: 1px solid #64947b;
+  border-radius: 6px;
+  color: #d3efde;
+  font-size: 17px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .spotify-feature {
   position: relative;
   display: flex;
@@ -225,6 +238,7 @@
 }
 .spotify-detail { margin: 0 4%; max-width: 820px; }
 .spotify-actions .button { margin-left: 16px; }
+.spotify-actions form { display: inline-block; }
 .spotify-link-form { max-width: 910px; padding-top: 12px; }
 .spotify-link-form label { font-size: 22px; margin-bottom: 10px; }
 .spotify-card { flex-basis: calc(15% - 18px); padding: 6px; border-radius: 8px; }
@@ -266,6 +280,7 @@
   .spotify-content { padding-top: 122px; }
   .tv-header .spotify-filters { justify-content: flex-start; }
   .tv-header .spotify-filters a { padding: 5px 8px; font-size: 14px; }
+  .spotify-account-link { max-width: 35vw; padding: 6px 12px; font-size: 15px; }
   .spotify-content .spotify-feature h1 { font-size: 34px; letter-spacing: -1px; }
   .spotify-feature { min-height: 120px; }
   .spotify-feature-copy { width: 90%; }

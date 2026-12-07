@@ -22,7 +22,7 @@ from .monitoring import SeriesMonitor, episode_status, follow, library_episodes,
 from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
-from .spotify import BROWSE_SHELVES, QUICK_PICKS
+from .spotify import BROWSE_SHELVES, QUICK_PICKS, SpotifyAuthError, SpotifyOAuth
 from .vibravid import VibraVid, VibraVidError
 
 
@@ -31,6 +31,8 @@ def create_app(config=None):
     data = Path(os.environ.get("MYFLIX_DATA", "data")).resolve()
     app.config.update(DATABASE=str(data / "myflix.sqlite3"),
                       VIBRAVID_ADDRESS="http://127.0.0.1:0",
+                      SPOTIFY_CLIENT_ID=os.environ.get("SPOTIFY_CLIENT_ID", ""),
+                      SPOTIFY_REDIRECT_URI=os.environ.get("SPOTIFY_REDIRECT_URI", ""),
                       MAX_CONTENT_LENGTH=16 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
     if config:
@@ -49,6 +51,19 @@ def create_app(config=None):
             library = Path(database).parent / "library"
             library.mkdir(exist_ok=True)
             db.execute("INSERT OR REPLACE INTO settings VALUES('videos_path',?)", (str(library),))
+    try:
+        spotify_oauth = SpotifyOAuth.configure(app.config["SPOTIFY_CLIENT_ID"], app.config["SPOTIFY_REDIRECT_URI"])
+    except ValueError:
+        app.logger.warning("Invalid SPOTIFY_REDIRECT_URI. Spotify sign-in is unavailable.")
+        spotify_oauth = None
+    spotify_state_cookie = "myflix_spotify_state"
+    spotify_profile_cookie = "myflix_spotify_profile"
+    spotify_state_lifetime = 600
+    spotify_profile_lifetime = 30 * 24 * 60 * 60
+    if spotify_oauth:
+        spotify_scope = spotify_oauth.client_id + "/" + spotify_oauth.origin
+        spotify_state_signer = URLSafeTimedSerializer(app.secret_key, salt="spotify-state/" + spotify_scope)
+        spotify_profile_signer = URLSafeTimedSerializer(app.secret_key, salt="spotify-profile/" + spotify_scope)
     scan_lock = threading.Lock()
 
     def run_scan():
@@ -105,6 +120,8 @@ def create_app(config=None):
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         elif request.endpoint == "spotify":
             response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://i.scdn.co; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
+        elif request.endpoint == "spotify_callback":
+            response.headers["Referrer-Policy"] = "no-referrer"
         if not request.path.startswith(("/static/", "/media/")):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -192,6 +209,84 @@ def create_app(config=None):
             clear_notices(db, settings(db)["videos_path"])
         return jsonify(ok=True)
 
+    def spotify_account_origin():
+        return (spotify_oauth and request.host.lower() == spotify_oauth.callback.netloc.lower()
+                and (spotify_oauth.secure or request.remote_addr in ("127.0.0.1", "::1")))
+
+    def spotify_name():
+        cookie = request.cookies.get(spotify_profile_cookie)
+        if spotify_account_origin() and cookie:
+            try:
+                return spotify_profile_signer.loads(cookie, max_age=spotify_profile_lifetime)
+            except BadSignature:
+                pass
+        return None
+
+    @app.get("/spotify/account")
+    def spotify_account():
+        name = spotify_name()
+        status = request.args.get("status")
+        notices = {
+            "cancelled": "Spotify sign-in was cancelled.",
+            "expired": "The Spotify sign-in request expired. Please try again.",
+            "failed": "Spotify could not complete sign-in. Check the app’s settings or try again.",
+        }
+        notice = notices.get(status)
+        if not spotify_oauth:
+            notice = "Spotify sign-in needs a Developer app Client ID and a registered callback URL."
+        elif not spotify_account_origin():
+            if spotify_oauth.secure:
+                return redirect(spotify_oauth.origin + url_for("spotify_account"))
+            notice = "Open MyFlix through the computer’s SSH tunnel to sign in on this setup."
+        elif not name and not notice:
+            target, state = spotify_oauth.start()
+            response = redirect(target)
+            response.set_cookie(spotify_state_cookie, spotify_state_signer.dumps(state),
+                                max_age=spotify_state_lifetime, secure=spotify_oauth.secure,
+                                httponly=True, samesite="Lax", path=url_for("spotify_callback"))
+            return response
+        return render_template("spotify_account.html", spotify_profile=name, notice=notice,
+                               retry=bool(spotify_account_origin() and status in notices))
+
+    @app.get("/spotify/callback")
+    def spotify_callback():
+        if not spotify_account_origin():
+            abort(400, "Spotify returned to the wrong MyFlix address.")
+        state = request.args.get("state", "")
+        code = request.args.get("code", "")
+        profile = None
+        status = "expired"
+        try:
+            pending = spotify_state_signer.loads(request.cookies.get(spotify_state_cookie, ""),
+                                                 max_age=spotify_state_lifetime)
+        except BadSignature:
+            pending = None
+        if pending and hmac.compare_digest(state.encode(), pending["state"].encode()):
+            if request.args.get("error"):
+                status = "cancelled"
+            elif code:
+                try:
+                    profile = spotify_oauth.profile(code, pending["verifier"])
+                except SpotifyAuthError:
+                    status = "failed"
+        response = redirect(url_for("spotify") if profile else url_for("spotify_account", status=status))
+        response.delete_cookie(spotify_state_cookie, secure=spotify_oauth.secure, httponly=True,
+                               samesite="Lax", path=url_for("spotify_callback"))
+        if profile:
+            response.set_cookie(spotify_profile_cookie, spotify_profile_signer.dumps(profile),
+                                max_age=spotify_profile_lifetime, secure=spotify_oauth.secure,
+                                httponly=True, samesite="Lax", path="/spotify")
+        return response
+
+    @app.post("/spotify/sign-out")
+    def spotify_sign_out():
+        if not spotify_account_origin():
+            abort(400, "Open Spotify on the configured MyFlix address to sign out.")
+        response = redirect(url_for("spotify"), code=303)
+        response.delete_cookie(spotify_profile_cookie, secure=spotify_oauth.secure, httponly=True,
+                               samesite="Lax", path="/spotify")
+        return response
+
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()
@@ -211,9 +306,13 @@ def create_app(config=None):
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
             else:
                 error = "Enter a Spotify link to a song, album, or playlist."
+        account_url = url_for("spotify_account")
+        if spotify_oauth and spotify_oauth.secure:
+            account_url = spotify_oauth.origin + account_url
         return render_template(
             "spotify.html", categories=BROWSE_SHELVES, shelves=selected_shelves or BROWSE_SHELVES,
             quick_picks=QUICK_PICKS, category=category, embed_url=embed_url, link=link, error=error,
+            spotify_profile=spotify_name(), spotify_account_url=account_url,
         ), 400 if error else 200
 
     @app.get("/")
