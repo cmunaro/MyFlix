@@ -4,10 +4,12 @@
 {% block scripts %}
 {% if embed_url %}
 <script src="{{ url_for('static', filename='spotify.js', v='embed-2') }}" defer></script>
+{% elif not category %}
+<script src="{{ url_for('static', filename='spotify-home.js', v='1') }}" defer></script>
 {% endif %}
 {% endblock %}
 {% macro card(kind, title, identity, artwork, shortcut=false) %}
-<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}">
+<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}>
   <div class="tile-picture">
     <img src="https://i.scdn.co/image/{{ artwork }}" alt=""{% if not shortcut %} loading="lazy"{% endif %}>
   </div>
@@ -30,7 +32,7 @@
   </section>
   {% else %}
   <div class="spotify-intro">
-    <h1>Spotify</h1>
+    {% if category %}<h1>Spotify</h1>{% endif %}
     <nav class="spotify-filters" aria-label="Browse Spotify" data-focus-row>
       <a href="{{ url_for('spotify') }}"{% if not category %} aria-current="page" data-initial-focus{% else %} data-tv-back{% endif %}>All</a>
       {% for heading, kind, items in categories %}
@@ -39,14 +41,27 @@
     </nav>
   </div>
   {% if not category %}
-  <section class="tv-shelf spotify-picks" data-shelf>
-    <h2>Quick picks</h2>
-    <div class="rail" data-rail aria-label="Quick picks">
-      {% for heading, kind, items in categories %}
-      {% set title, identity, artwork = items[0] %}
-      {{ card(kind, title, identity, artwork, shortcut=true) }}
-      {% endfor %}
+  {% set featured_heading, featured_kind, featured_items = categories[0] %}
+  {% set featured_title, featured_identity, featured_artwork = featured_items[0] %}
+  <section class="spotify-feature" aria-label="Featured selection">
+    <div class="spotify-feature-copy">
+      <h1 id="spotify-feature-title">{{ featured_title }}</h1>
+      <p id="spotify-feature-kind">{{ featured_kind|capitalize }}</p>
     </div>
+    <img id="spotify-feature-art" src="https://i.scdn.co/image/{{ featured_artwork }}" alt="">
+  </section>
+  <section class="tv-shelf spotify-picks" data-shelf data-rail-group>
+    <h2>Quick picks</h2>
+    {% for index in range(2) %}
+    <div class="spotify-pick-row">
+      <div class="rail" data-rail aria-label="{{ 'Quick picks continued' if index else 'Quick picks' }}">
+        {% for heading, kind, items in categories %}
+        {% set title, identity, artwork = items[index] %}
+        {{ card(kind, title, identity, artwork, shortcut=true) }}
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
   </section>
   {% endif %}
   {% for heading, kind, items in shelves %}

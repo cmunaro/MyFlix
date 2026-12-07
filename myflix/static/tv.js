@@ -118,7 +118,8 @@
   function centerCard(el) {
     var rail = el.parentNode;
     rail.scrollLeft = Math.max(0, el.offsetLeft - rail.offsetLeft - rail.clientWidth * 0.04);
-    var bounds = rail.parentNode.getBoundingClientRect();
+    var shelf = (rail.closest && rail.closest('[data-rail-group]')) || rail.parentNode;
+    var bounds = shelf.getBoundingClientRect();
     // Include the heading, artwork, caption, and focus-ring padding in the row.
     var top = Math.max(24, (window.innerHeight - bounds.height) / 2);
     window.scrollTo(0, Math.max(0, window.pageYOffset + bounds.top - top));

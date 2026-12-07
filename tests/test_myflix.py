@@ -45,6 +45,9 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b'id="spotify-embed"', response.data)
         for label in (b"Quick picks", b"Playlists", b"Albums", b"Songs"):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
+        self.assertIn(b'data-rail aria-label="Quick picks continued"', response.data)
+        self.assertIn(b'id="spotify-feature-title"', response.data)
+        self.assertEqual(response.data.count(b'data-spotify-kind='), 6)
         self.assertIn(b'data-card data-media-id="4cOdK2wGLETKBW3PvgPWqT"', response.data)
         csp = response.headers["Content-Security-Policy"]
         self.assertIn("frame-src https://open.spotify.com", csp)
@@ -62,6 +65,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'data-rail aria-label="Albums"', response.data)
         self.assertNotIn(b'data-rail aria-label="Playlists"', response.data)
         self.assertNotIn(b'data-rail aria-label="Quick picks"', response.data)
+        self.assertNotIn(b'id="spotify-feature-title"', response.data)
         response = self.client.get("/spotify", query_string={
             "category": "album", "link": "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc",
         })
