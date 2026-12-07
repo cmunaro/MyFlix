@@ -28,6 +28,8 @@ function screen(storage = {}, height = 900, options = {}) {
   }
   const hero = element(); hero.hero = true;
   const header = element();
+  const afterRails = options.afterRails ? element() : null;
+  const location = {pathname: options.pathname || '/', search: options.search || ''};
   const rails = [0, 1].map((row) => {
     const rail = element({'aria-label': row === 0 ? 'Continue watching' : 'Season 1'}); rail.offsetLeft = 0; rail.clientWidth = 600; rail.scrollLeft = 0;
     rail.scrollWidth = row === 0 ? 2400 : 1200;
@@ -51,13 +53,17 @@ function screen(storage = {}, height = 900, options = {}) {
     createElement() { const el = element(); el.tagName = 'BUTTON'; return el; },
     getElementById() { return null; },
     addEventListener(name, fn) { listeners[name] = fn; },
-    querySelector(selector) { return selector === '.home-hero [data-initial-focus]' ? (options.homeHero === false ? null : hero) : selector === '[data-initial-focus]' ? hero : selector === '.tv-header a' ? header : null; },
+    querySelector(selector) {
+      if (selector === '[data-after-rails]') return afterRails;
+      if (selector === '[data-tv-back]') return options.backHref ? {href: options.backHref} : null;
+      return selector === '.home-hero [data-initial-focus]' ? (options.homeHero === false ? null : hero) : selector === '[data-initial-focus]' ? hero : selector === '.tv-header a' ? header : null;
+    },
     querySelectorAll(selector) { return selector === '[data-rail]' ? rails : [header, hero, ...rails.flatMap(r => r.cards)]; }
   };
-  vm.runInNewContext(code, {document, window, navigator: {userAgent: options.userAgent || ''}, location: {pathname: options.pathname || '/', search: ''}, sessionStorage: {
+  vm.runInNewContext(code, {document, window, navigator: {userAgent: options.userAgent || ''}, location, sessionStorage: {
     getItem(key) { return storage[key] || null; }, setItem(key, value) { storage[key] = value; }
   }});
-  return {document, window, rails, hero, storage,
+  return {document, window, rails, hero, storage, location, afterRails,
     resize() { (windowListeners.resize || []).forEach(fn => fn()); },
     move(target, x, y) { listeners.mousemove({target, clientX: x, clientY: y}); },
     key(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }};
@@ -86,6 +92,13 @@ series.key(40);
 series.key(39);
 const seriesReturn = screen(series.storage, 900, {pathname: '/series/1'});
 assert.equal(seriesReturn.document.activeElement, seriesReturn.rails[0].cards[1], 'series pages retain saved episode focus');
+const spotifyBrowse = screen({}, 900, {pathname: '/spotify', afterRails: true});
+spotifyBrowse.rails[1].cards[0].focus();
+spotifyBrowse.key(40);
+assert.equal(spotifyBrowse.document.activeElement, spotifyBrowse.afterRails, 'Down from the last shelf reaches the Spotify link field');
+const spotifyPlayer = screen({}, 900, {pathname: '/spotify', search: '?link=track', backHref: '/spotify'});
+spotifyPlayer.key(461);
+assert.equal(spotifyPlayer.location.href, '/spotify', 'Back from the Spotify player returns to Spotify browsing');
 const discovery = screen();
 discovery.rails[0].cards[0].setAttribute('data-discovery', '');
 discovery.rails[0].cards[0].setAttribute('data-media-id', 'discover-tv-7');

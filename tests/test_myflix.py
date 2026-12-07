@@ -34,6 +34,43 @@ class MyFlixTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             return session["csrf"]
 
+    def test_spotify_home_shows_browse_shelves_and_hides_library_actions(self):
+        response = self.client.get("/spotify")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'aria-label="Spotify" aria-current="page"', response.data)
+        self.assertIn(b'aria-label="MyFlix home"', response.data)
+        self.assertNotIn(b'id="notification-toggle"', response.data)
+        self.assertNotIn(b'aria-label="Search library"', response.data)
+        self.assertNotIn(b'aria-label="Manage library"', response.data)
+        self.assertNotIn(b'id="spotify-embed"', response.data)
+        for label in (b"Playlists", b"Albums", b"Songs"):
+            self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
+        self.assertIn(b'data-card data-media-id="4cOdK2wGLETKBW3PvgPWqT"', response.data)
+        csp = response.headers["Content-Security-Policy"]
+        self.assertIn("frame-src https://open.spotify.com", csp)
+        self.assertIn("script-src 'self';", csp)
+        self.assertIn("img-src 'self' https://i.scdn.co;", csp)
+        home = self.client.get("/")
+        self.assertIn(b'href="/spotify"', home.data)
+        self.assertIn(b'id="notification-toggle"', home.data)
+        self.assertIn(b'aria-label="Search library"', home.data)
+        self.assertNotIn("open.spotify.com", home.headers["Content-Security-Policy"])
+
+    def test_spotify_view_accepts_share_links_and_rejects_other_hosts(self):
+        identity = "37i9dQZF1DXcBWIGoYBM5M"
+        response = self.client.get("/spotify", query_string={
+            "link": f"https://open.spotify.com/intl-it/playlist/{identity}?si=example",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(f'data-src="https://open.spotify.com/embed/playlist/{identity}?'.encode(), response.data)
+        self.assertIn(b'href="/spotify" data-tv-back', response.data)
+        response = self.client.get("/spotify", query_string={
+            "link": f"https://open.spotify.com.example.com/playlist/{identity}",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b'id="spotify-error"', response.data)
+        self.assertNotIn(b'id="spotify-embed"', response.data)
+
     def post(self, path, data=None, body=None):
         if body is not None:
             return self.client.post(path, json=body, headers={"X-CSRF-Token": self.token()})

@@ -165,7 +165,8 @@
     // The player owns its controls and remote keys, including fullscreen.
     if (document.getElementById('player')) { return; }
     var back = code === 461 || code === 10009 || code === 8 || code === 27;
-    if (adminPage && isTV && active && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) {
+    if (isTV && active && (adminPage || active.hasAttribute('data-remote-edit')) &&
+        /INPUT|TEXTAREA|SELECT/.test(active.tagName)) {
       if (code === 13) {
         if (active.type === 'checkbox') { active.click(); }
         else if (editing === active) { editing.removeAttribute('data-editing'); editing = null; }
@@ -187,7 +188,10 @@
         if (current && active !== current) { focus(current); event.preventDefault(); return; }
       }
       if (fullscreenElement()) { exitFullscreen(); }
-      else if (location.pathname !== '/' || location.search) { location.href = '/'; }
+      else if (location.pathname !== '/' || location.search) {
+        var backLink = document.querySelector('[data-tv-back]');
+        location.href = backLink ? backLink.href : '/';
+      }
       event.preventDefault(); return;
     }
     if (code < 37 || code > 40) { return; }
@@ -207,6 +211,8 @@
         } else if (code === 38) {
           focus(document.querySelector('[data-initial-focus]') || document.querySelector('.tv-header a'));
           window.scrollTo(0, 0);
+        } else {
+          focus(document.querySelector('[data-after-rails]'));
         }
       }
       event.preventDefault(); return;

@@ -22,6 +22,7 @@ from .monitoring import SeriesMonitor, episode_status, follow, library_episodes,
 from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
+from .spotify import BROWSE_SHELVES
 from .vibravid import VibraVid, VibraVidError
 
 
@@ -102,6 +103,8 @@ def create_app(config=None):
             response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; media-src 'self'; img-src 'self' https://simkl.in; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'self'"
             # YouTube embeds require an origin referrer, including on a LAN origin.
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        elif request.endpoint == "spotify":
+            response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://i.scdn.co; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
         if not request.path.startswith(("/static/", "/media/")):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -188,6 +191,25 @@ def create_app(config=None):
         with connect(database) as db:
             clear_notices(db, settings(db)["videos_path"])
         return jsonify(ok=True)
+
+    @app.get("/spotify")
+    def spotify():
+        link = request.args.get("link", "").strip()
+        embed_url = ""
+        error = ""
+        if link:
+            match = re.fullmatch(
+                r"https://open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(track|album|playlist)/([a-zA-Z0-9]{22})/?(?:[?#].*)?",
+                link,
+            )
+            if match:
+                kind, identity = match.groups()
+                embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
+            else:
+                error = "Enter a Spotify link to a song, album, or playlist."
+        return render_template(
+            "spotify.html", shelves=BROWSE_SHELVES, embed_url=embed_url, link=link, error=error,
+        ), 400 if error else 200
 
     @app.get("/")
     def home():
