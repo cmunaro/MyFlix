@@ -195,6 +195,10 @@ def create_app(config=None):
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()
+        category = request.args.get("category")
+        selected_shelves = [shelf for shelf in BROWSE_SHELVES if shelf[1] == category]
+        if not selected_shelves:
+            category = None
         embed_url = ""
         error = ""
         if link:
@@ -208,7 +212,8 @@ def create_app(config=None):
             else:
                 error = "Enter a Spotify link to a song, album, or playlist."
         return render_template(
-            "spotify.html", shelves=BROWSE_SHELVES, embed_url=embed_url, link=link, error=error,
+            "spotify.html", categories=BROWSE_SHELVES, shelves=selected_shelves or BROWSE_SHELVES,
+            category=category, embed_url=embed_url, link=link, error=error,
         ), 400 if error else 200
 
     @app.get("/")

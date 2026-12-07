@@ -6,8 +6,16 @@
 <script src="{{ url_for('static', filename='spotify.js', v='embed-2') }}" defer></script>
 {% endif %}
 {% endblock %}
+{% macro card(kind, title, identity, artwork, shortcut=false) %}
+<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}">
+  <div class="tile-picture">
+    <img src="https://i.scdn.co/image/{{ artwork }}" alt=""{% if not shortcut %} loading="lazy"{% endif %}>
+  </div>
+  <div class="tile-caption"><strong>{{ title }}</strong></div>
+</a>
+{% endmacro %}
 {% block content %}
-<div class="spotify-content">
+<div class="spotify-content{{ ' spotify-browse' if not embed_url else '' }}">
   {% if embed_url %}
   <section class="spotify-detail">
     <h1>Spotify</h1>
@@ -16,23 +24,37 @@
     </div>
     <div class="spotify-actions">
       <button id="spotify-playback" type="button" data-initial-focus>Play</button>
-      <a class="button secondary" href="{{ url_for('spotify') }}" data-tv-back>Browse</a>
+      <a class="button secondary" href="{{ url_for('spotify', category=category) }}" data-tv-back>Browse</a>
     </div>
     <p id="spotify-status" role="status">Loading Spotify…</p>
   </section>
   {% else %}
-  <h1 class="spotify-heading">Spotify</h1>
+  <div class="spotify-intro">
+    <h1>Spotify</h1>
+    <nav class="spotify-filters" aria-label="Browse Spotify" data-focus-row>
+      <a href="{{ url_for('spotify') }}"{% if not category %} aria-current="page" data-initial-focus{% else %} data-tv-back{% endif %}>All</a>
+      {% for heading, kind, items in categories %}
+      <a href="{{ url_for('spotify', category=kind) }}"{% if category == kind %} aria-current="page" data-initial-focus{% endif %}>{{ heading }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+  {% if not category %}
+  <section class="tv-shelf spotify-picks" data-shelf>
+    <h2>Quick picks</h2>
+    <div class="rail" data-rail aria-label="Quick picks">
+      {% for heading, kind, items in categories %}
+      {% set title, identity, artwork = items[0] %}
+      {{ card(kind, title, identity, artwork, shortcut=true) }}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
   {% for heading, kind, items in shelves %}
   <section class="tv-shelf" data-shelf>
     <h2>{{ heading }}</h2>
     <div class="rail" data-rail aria-label="{{ heading }}">
       {% for title, identity, artwork in items %}
-      <a class="tile spotify-card" href="{{ url_for('spotify', link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}">
-        <div class="tile-picture">
-          <img src="https://i.scdn.co/image/{{ artwork }}" alt="" loading="lazy">
-        </div>
-        <div class="tile-caption"><strong>{{ title }}</strong></div>
-      </a>
+      {{ card(kind, title, identity, artwork) }}
       {% endfor %}
     </div>
   </section>
@@ -40,6 +62,7 @@
   {% endif %}
 
   <form class="tv-search spotify-link-form" method="get" action="{{ url_for('spotify') }}">
+    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label for="spotify-link">Open a Spotify link</label>
     <div>
       <input id="spotify-link" name="link" type="url" required maxlength="500" value="{{ link }}" placeholder="Song, album, or playlist URL" autocomplete="off" data-remote-edit data-after-rails{% if error %} autofocus aria-invalid="true" aria-describedby="spotify-error"{% endif %}>

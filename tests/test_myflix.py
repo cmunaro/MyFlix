@@ -43,7 +43,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b'aria-label="Search library"', response.data)
         self.assertNotIn(b'aria-label="Manage library"', response.data)
         self.assertNotIn(b'id="spotify-embed"', response.data)
-        for label in (b"Playlists", b"Albums", b"Songs"):
+        for label in (b"Quick picks", b"Playlists", b"Albums", b"Songs"):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
         self.assertIn(b'data-card data-media-id="4cOdK2wGLETKBW3PvgPWqT"', response.data)
         csp = response.headers["Content-Security-Policy"]
@@ -55,6 +55,17 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'id="notification-toggle"', home.data)
         self.assertIn(b'aria-label="Search library"', home.data)
         self.assertNotIn("open.spotify.com", home.headers["Content-Security-Policy"])
+
+    def test_spotify_category_filters_shelves_and_returns_from_player(self):
+        response = self.client.get("/spotify?category=album")
+        self.assertIn(b'aria-current="page" data-initial-focus>Albums', response.data)
+        self.assertIn(b'data-rail aria-label="Albums"', response.data)
+        self.assertNotIn(b'data-rail aria-label="Playlists"', response.data)
+        self.assertNotIn(b'data-rail aria-label="Quick picks"', response.data)
+        response = self.client.get("/spotify", query_string={
+            "category": "album", "link": "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc",
+        })
+        self.assertIn(b'href="/spotify?category=album" data-tv-back', response.data)
 
     def test_spotify_view_accepts_share_links_and_rejects_other_hosts(self):
         identity = "37i9dQZF1DXcBWIGoYBM5M"
