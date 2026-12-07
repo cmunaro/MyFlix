@@ -253,6 +253,23 @@
 .spotify-card .tile-picture { height: 0; padding: 0 0 100%; border-radius: 6px; background: #29312d; }
 .spotify-card .tile-picture::after { display: none; }
 .spotify-card .tile-picture img { position: absolute; top: 0; left: 0; }
+.spotify-card .spotify-placeholder { background: #384741; }
+.spotify-card[data-media-id="liked"] .spotify-placeholder { background: linear-gradient(135deg, #66429c, #384741); }
+.spotify-card .spotify-placeholder span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #e7f2eb;
+  font-size: 24px;
+  font-weight: 700;
+}
+.spotify-collection { margin: 0 4% 16px; }
+.spotify-collection .button { margin: 0 10px 0 0; }
 .spotify-card .tile-caption { padding-bottom: 3px; }
 .spotify-card .tile-caption strong { overflow: visible; white-space: normal; }
 .spotify-picks { margin-bottom: 9px; }

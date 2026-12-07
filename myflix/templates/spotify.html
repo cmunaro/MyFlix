@@ -4,14 +4,14 @@
 {% block scripts %}
 {% if embed_url %}
 <script src="{{ url_for('static', filename='spotify.js', v='embed-2') }}" defer></script>
-{% elif not category %}
+{% elif not category and not collection %}
 <script src="{{ url_for('static', filename='spotify-home.js', v='2') }}" defer></script>
 {% endif %}
 {% endblock %}
 {% block header_navigation %}
 {% if not embed_url %}
 <nav class="spotify-filters" aria-label="Browse Spotify" data-focus-row>
-  <a href="{{ url_for('spotify') }}"{% if not category %} aria-current="page" data-initial-focus{% else %} data-tv-back{% endif %}>Home</a>
+  <a href="{{ url_for('spotify') }}"{% if not category and not collection %} aria-current="page" data-initial-focus{% else %} data-tv-back{% if collection and not shelves and not collection_consent %} data-initial-focus{% endif %}{% endif %}>Home</a>
   {% for heading, kind, items in categories %}
   <a href="{{ url_for('spotify', category=kind) }}"{% if category == kind %} aria-current="page" data-initial-focus{% endif %}>{{ heading }}</a>
   {% endfor %}
@@ -24,9 +24,15 @@
 </a>
 {% endblock %}
 {% macro card(kind, title, identity, artwork, shortcut=false) %}
-<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}>
-  <div class="tile-picture">
+{% if kind == 'collection' %}
+  {% set destination = url_for('spotify', collection=identity) %}
+{% else %}
+  {% set destination = url_for('spotify', category=category, collection=collection, offset=liked_offset, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) %}
+{% endif %}
+<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ destination }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}>
+  <div class="tile-picture{% if not artwork %} spotify-placeholder{% endif %}">
     <img {% if artwork %}src="{{ artwork }}"{% else %}hidden{% endif %} alt=""{% if not shortcut %} loading="lazy"{% endif %}>
+    {% if not artwork %}<span aria-hidden="true">{{ '♥' if identity == 'liked' else '♫' if kind == 'collection' else title[0] }}</span>{% endif %}
   </div>
   <div class="tile-caption"><strong>{{ title }}</strong></div>
 </a>
@@ -41,14 +47,26 @@
     </div>
     <div class="spotify-actions">
       <button id="spotify-playback" type="button" data-initial-focus>Play</button>
-      <a class="button secondary" href="{{ url_for('spotify', category=category) }}" data-tv-back>Browse</a>
+      <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, offset=liked_offset) }}" data-tv-back>Browse</a>
     </div>
     <p id="spotify-status" role="status">Loading Spotify…</p>
   </section>
   {% else %}
-  {% if spotify_browse_notice %}<p class="spotify-browse-notice" role="status">{{ spotify_browse_notice }}</p>{% endif %}
-  {% if not category %}
-  {% set featured_kind, featured_title, featured_identity, featured_artwork = quick_picks[0] %}
+  {% if collection %}
+  <div class="spotify-collection">
+    <h1>{{ 'Liked Songs' if collection == 'liked' else 'Discover Weekly' }}</h1>
+    {% if spotify_browse_notice %}<p role="status">{{ spotify_browse_notice }}</p>{% endif %}
+    {% if collection_consent %}
+    <a class="button" href="{{ url_for('spotify_account', reconnect=1) }}" data-initial-focus>
+      {% if not spotify_profile %}Sign in{% elif collection == 'liked' %}Allow Liked Songs{% else %}Connect library{% endif %}
+    </a>
+    {% endif %}
+  </div>
+  {% elif spotify_browse_notice %}
+  <p class="spotify-browse-notice" role="status">{{ spotify_browse_notice }}</p>
+  {% endif %}
+  {% if not category and not collection %}
+  {% set featured_kind, featured_title, featured_identity, featured_artwork = featured %}
   <div data-rail-group>
     <section class="spotify-feature" aria-label="Featured selection">
       <div class="spotify-feature-copy">
@@ -73,7 +91,7 @@
   {% endif %}
   {% for heading, kind, items in shelves %}
   <section class="tv-shelf" data-shelf>
-    <h2>{{ heading }}</h2>
+    {% if not collection %}<h2>{{ heading }}</h2>{% endif %}
     <div class="rail" data-rail aria-label="{{ heading }}">
       {% for title, identity, artwork in items %}
       {{ card(kind, title, identity, artwork) }}
@@ -81,16 +99,28 @@
     </div>
   </section>
   {% endfor %}
+  {% if liked_offset or liked_more %}
+  <nav class="spotify-collection spotify-actions" aria-label="Liked Songs pages">
+    {% if liked_offset %}
+    <a class="button secondary" href="{{ url_for('spotify', collection='liked', offset=[0, liked_offset - liked_page_size]|max) }}" data-after-rails>Previous songs</a>
+    {% endif %}
+    {% if liked_more %}
+    <a class="button secondary" href="{{ url_for('spotify', collection='liked', offset=(liked_offset or 0) + liked_page_size) }}"{% if not liked_offset %} data-after-rails{% endif %}>More songs</a>
+    {% endif %}
+  </nav>
+  {% endif %}
   {% endif %}
 
+  {% if not collection %}
   <form class="tv-search spotify-link-form" method="get" action="{{ url_for('spotify') }}">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label for="spotify-link">Open a Spotify link</label>
     <div>
-      <input id="spotify-link" name="link" type="url" required maxlength="500" value="{{ link }}" placeholder="Song, album, or playlist URL" autocomplete="off" data-remote-edit data-after-rails{% if error %} autofocus aria-invalid="true" aria-describedby="spotify-error"{% endif %}>
+      <input id="spotify-link" name="link" type="url" required maxlength="500" value="{{ link }}" placeholder="Song, album, artist, or playlist URL" autocomplete="off" data-remote-edit data-after-rails{% if error %} autofocus aria-invalid="true" aria-describedby="spotify-error"{% endif %}>
       <button>Load</button>
     </div>
     {% if error %}<p id="spotify-error" role="alert">{{ error }}</p>{% endif %}
   </form>
+  {% endif %}
 </div>
 {% endblock %}

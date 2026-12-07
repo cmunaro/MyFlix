@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 from functools import lru_cache
 from http.client import HTTPSConnection, HTTPException
+from itertools import zip_longest
 from threading import Lock
 from urllib.parse import SplitResult, urlencode, urlsplit
 
@@ -22,8 +23,9 @@ class SpotifyAuthError(Exception):
 
 
 SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-collaborative",
-                  "user-read-recently-played")
+                  "user-read-recently-played", "user-library-read")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
+LIKED_PAGE_SIZE = 50
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,7 @@ class SpotifyAccounts:
         self.oauth = oauth
         self.token_lock = Lock()
         self.cached_home = lru_cache(maxsize=32)(self._home)
+        self.cached_liked = lru_cache(maxsize=32)(self._liked)
 
     def create(self, browser):
         now = int(time.time())
@@ -205,9 +208,22 @@ class SpotifyAccounts:
         with connect(self.database) as db:
             db.execute("DELETE FROM spotify_grants WHERE browser=?", (browser,))
         self.cached_home.cache_clear()
+        self.cached_liked.cache_clear()
 
     def home(self, browser):
         return self.cached_home(browser, int(time.monotonic() // 90))
+
+    def liked_tracks(self, browser, offset):
+        return self.cached_liked(browser, offset, int(time.monotonic() // 90))
+
+    def discover_weekly(self, browser):
+        token = self._access_token(browser)
+        try:
+            return _find_discover_weekly(token)
+        except SpotifyAuthError as error:
+            if error.status != 401:
+                raise
+        return _find_discover_weekly(self._access_token(browser, rejected=token))
 
     def _access_token(self, browser, rejected=None):
         # Spotify can rotate refresh tokens. Serialize refresh and re-read the grant
@@ -240,13 +256,29 @@ class SpotifyAccounts:
                 raise
         return _personal_shelves(self._access_token(browser, rejected=token))
 
+    def _liked(self, browser, offset, _cache_window):
+        path = "/v1/me/tracks?" + urlencode({"limit": LIKED_PAGE_SIZE, "offset": offset})
+        token = self._access_token(browser)
+        try:
+            result = _spotify_json("api.spotify.com", path, token=token)
+        except SpotifyAuthError as error:
+            if error.status != 401:
+                raise
+            result = _spotify_json("api.spotify.com", path, token=self._access_token(browser, rejected=token))
+        items = result.get("items")
+        if not isinstance(items, list):
+            raise SpotifyAuthError()
+        return _personal_cards(items, "track"), bool(result.get("next"))
+
 
 def _personal_shelves(token):
     shelves = []
+    albums, artists, playlists, recent = (), (), (), ()
+    discover = None
     unavailable = False
     for heading, kind, path in (
         ("Recently played", "track", "/v1/me/player/recently-played?limit=20"),
-        ("Your playlists", "playlist", "/v1/me/playlists?limit=20"),
+        ("Your playlists", "playlist", "/v1/me/playlists?limit=50"),
     ):
         try:
             result = _spotify_json("api.spotify.com", path, token=token)
@@ -263,7 +295,55 @@ def _personal_shelves(token):
         cards = _personal_cards(items, kind)
         if cards:
             shelves.append((heading, kind, cards))
-    return tuple(shelves), unavailable
+        if kind == "track":
+            recent = cards
+            albums, artists = _recent_albums_and_artists(items)
+        else:
+            playlists, discover = cards, _discover_weekly_card(items)
+    mixes = (
+        tuple(("album", *item) for item in albums),
+        tuple(("artist", *item) for item in artists),
+        tuple(("playlist", *item) for item in playlists if item[0].casefold() != "discover weekly"),
+        tuple(("track", *item) for item in recent),
+    )
+    suggestions = tuple(item for group in zip_longest(*mixes) for item in group if item)
+    return tuple(shelves), discover, suggestions, unavailable
+
+
+def _recent_albums_and_artists(items):
+    tracks = [item["track"] for item in items if isinstance(item, dict) and isinstance(item.get("track"), dict)]
+    albums = _personal_cards((track.get("album") for track in tracks), "album")
+    artists = []
+    for track in tracks:
+        if isinstance(track.get("artists"), list):
+            artists.extend(track["artists"])
+    return albums, _personal_cards(artists, "artist")
+
+
+def _discover_weekly_card(items):
+    for item in items:
+        if not isinstance(item, dict) or str(item.get("name", "")).strip().casefold() != "discover weekly":
+            continue
+        owner = item.get("owner")
+        if isinstance(owner, dict) and owner.get("id") == "spotify":
+            cards = _personal_cards([item], "playlist")
+            if cards:
+                return cards[0]
+    return None
+
+
+def _find_discover_weekly(token):
+    # Search through the listener's library without following a provider-supplied URL.
+    for offset in range(0, 200, 50):
+        path = "/v1/me/playlists?" + urlencode({"limit": 50, "offset": offset})
+        result = _spotify_json("api.spotify.com", path, token=token)
+        items = result.get("items")
+        if not isinstance(items, list):
+            raise SpotifyAuthError()
+        card = _discover_weekly_card(items)
+        if card or not items or not result.get("next"):
+            return card
+    return None
 
 
 def _personal_cards(items, kind):
@@ -345,11 +425,15 @@ QUICK_PICKS = tuple(
 )[:8]
 
 
-def home_quick_picks(personal_shelves):
+def home_quick_picks(signed_in, discover=None, suggestions=()):
     picks = {}
-    for _, kind, items in personal_shelves:
-        for item in items[:4]:
-            picks.setdefault(item[1], (kind, *item))
+    if signed_in:
+        liked = ("collection", "Liked Songs", "liked", "")
+        weekly = ("playlist", *discover) if discover else ("collection", "Discover Weekly", "discover-weekly", "")
+        picks[liked[2]] = liked
+        picks[weekly[2]] = weekly
+    for pick in suggestions:
+        picks.setdefault(pick[2], pick)
     for pick in QUICK_PICKS:
         picks.setdefault(pick[2], pick)
     return tuple(picks.values())[:8]
