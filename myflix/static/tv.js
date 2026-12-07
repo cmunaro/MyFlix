@@ -56,7 +56,7 @@
       });
     }
     array(document.querySelectorAll('[data-rail]')).forEach(function (rail) {
-      if (rail.getAttribute('data-arrows-ready')) { return; }
+      if (rail.hasAttribute('data-vertical-rail') || rail.getAttribute('data-arrows-ready')) { return; }
       rail.setAttribute('data-arrows-ready', '1');
       var shelf = rail.parentNode;
       var requested = null;
@@ -117,6 +117,15 @@
   }
   function centerCard(el) {
     var rail = el.parentNode;
+    if (rail.hasAttribute('data-vertical-rail')) {
+      var header = document.querySelector('.tv-header');
+      var topEdge = header ? header.getBoundingClientRect().bottom + 8 : 8;
+      var row = el.getBoundingClientRect();
+      if (row.top < topEdge || row.bottom > window.innerHeight - 8) {
+        window.scrollTo(0, Math.max(0, window.pageYOffset + row.top - topEdge));
+      }
+      return;
+    }
     rail.scrollLeft = Math.max(0, el.offsetLeft - rail.offsetLeft - rail.clientWidth * 0.04);
     var shelf = (rail.closest && rail.closest('[data-rail-group]')) || rail.parentNode;
     var bounds = shelf.getBoundingClientRect();
@@ -201,7 +210,13 @@
       var rail = active.parentNode;
       var cards = array(rail.querySelectorAll('[data-card]'));
       var index = cards.indexOf(active);
-      if (code === 37 || code === 39) {
+      if (rail.hasAttribute('data-vertical-rail')) {
+        if (code === 38) {
+          focus(cards[index - 1] || document.querySelector('[data-initial-focus]') || document.querySelector('[data-tv-back]'));
+        } else if (code === 40) {
+          focus(cards[index + 1] || document.querySelector('[data-after-rails]'));
+        }
+      } else if (code === 37 || code === 39) {
         focus(cards[index + (code === 37 ? -1 : 1)]);
       } else {
         var nextRail = rails[rails.indexOf(rail) + (code === 38 ? -1 : 1)];

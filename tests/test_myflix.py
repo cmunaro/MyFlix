@@ -138,8 +138,9 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn("private-refresh", str(claim.headers))
         with connect(self.database) as db:
             db.execute("UPDATE spotify_grants SET token_expires=0")
-        recently_played = {"items": [{"track": {
+        recently_played = {"items": [{"added_at": "2026-03-10T00:00:00Z", "track": {
             "id": "0VjIjW4GlUZAMYd2vXMi3b", "name": "Recently listened song",
+            "duration_ms": 203000,
             "album": {"id": "4yP0hdKOZPNshxUOjY0cZj", "name": "Recently played album",
                       "images": [{"url": "https://i.scdn.co/image/recent-cover"}]},
             "artists": [{"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Recently played artist"}],
@@ -180,11 +181,15 @@ class MyFlixTest(unittest.TestCase):
             self.assertIn(b"Allow Liked Songs", tv.get("/spotify?collection=liked").data)
         with patch("myflix.spotify._spotify_json", return_value={**recently_played, "next": "next-page"}) as upstream:
             liked = tv.get("/spotify?collection=liked")
-            self.assertIn(b'data-rail aria-label="Liked Songs"', liked.data)
+            self.assertIn(b'data-rail data-vertical-rail aria-label="Liked Songs"', liked.data)
             self.assertIn(b"Recently listened song", liked.data)
+            self.assertIn(b"Recently played artist", liked.data)
+            self.assertIn(b"Recently played album", liked.data)
+            self.assertIn(b"Mar 10, 2026", liked.data)
+            self.assertIn(b">3:23<", liked.data)
             self.assertIn(b"More songs", liked.data)
             tv.get("/spotify?collection=liked&offset=50")
-            self.assertEqual(upstream.call_args.args[1], "/v1/me/tracks?limit=50&offset=50")
+            self.assertEqual(upstream.call_args.args[1], "/v1/me/tracks?limit=25&offset=50")
         player = tv.get("/spotify", query_string={"collection": "liked", "offset": 50,
                                                  "link": "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b"})
         self.assertIn(b'href="/spotify?collection=liked&amp;offset=50" data-tv-back', player.data)
@@ -192,7 +197,19 @@ class MyFlixTest(unittest.TestCase):
                 {"items": playlists["items"][:2], "next": "next-page"}, playlists]):
             weekly = tv.get("/spotify?collection=discover-weekly")
         self.assertEqual(weekly.status_code, 302)
-        self.assertIn("37i9dQZF1E000000000002", weekly.location)
+        self.assertEqual(weekly.location, "/spotify?playlist=37i9dQZF1E000000000002")
+        playlist_items = {"items": [None, {"item": recently_played["items"][0]["track"]}]}
+        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "A personal playlist"}, playlist_items]) as upstream:
+            page = tv.get("/spotify?playlist=37i9dQZF1DXcBWIGoYBM5M&offset=25")
+        self.assertIn(b'data-rail data-vertical-rail aria-label="A personal playlist"', page.data)
+        self.assertIn(b'data-media-id="27:0VjIjW4GlUZAMYd2vXMi3b"', page.data)
+        self.assertIn(b"Play playlist", page.data)
+        self.assertEqual(upstream.call_args.args[1], "/v1/playlists/37i9dQZF1DXcBWIGoYBM5M/items?limit=25&offset=25")
+        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "Discover Weekly"}, SpotifyAuthError(403)]):
+            page = tv.get(weekly.location)
+        self.assertNotIn(b"data-vertical-rail", page.data)
+        self.assertIn(b"Play playlist", page.data)
+        self.assertIn(b"still open its player", page.data)
         self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
         self.assertNotIn(b"Example listener", tv.get("/spotify").data)
         self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "expired")
@@ -234,9 +251,16 @@ class MyFlixTest(unittest.TestCase):
         response = self.client.get("/spotify", query_string={
             "link": f"https://open.spotify.com/intl-it/playlist/{identity}?si=example",
         })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f"/spotify?playlist={identity}")
+        listing = self.client.get(response.location)
+        self.assertIn(b"Play playlist", listing.data)
+        response = self.client.get("/spotify", query_string={
+            "playlist": identity, "play": 1, "link": f"https://open.spotify.com/playlist/{identity}",
+        })
         self.assertEqual(response.status_code, 200)
         self.assertIn(f'data-src="https://open.spotify.com/embed/playlist/{identity}?'.encode(), response.data)
-        self.assertIn(b'href="/spotify" data-tv-back', response.data)
+        self.assertIn(f'href="/spotify?playlist={identity}" data-tv-back'.encode(), response.data)
         response = self.client.get("/spotify", query_string={
             "link": f"https://open.spotify.com.example.com/playlist/{identity}",
         })

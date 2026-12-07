@@ -8,6 +8,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from http.client import HTTPSConnection, HTTPException
 from itertools import zip_longest
@@ -25,7 +26,7 @@ class SpotifyAuthError(Exception):
 SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-collaborative",
                   "user-read-recently-played", "user-library-read")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
-LIKED_PAGE_SIZE = 50
+TRACK_PAGE_SIZE = 25
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,7 @@ class SpotifyAccounts:
         self.token_lock = Lock()
         self.cached_home = lru_cache(maxsize=32)(self._home)
         self.cached_liked = lru_cache(maxsize=32)(self._liked)
+        self.cached_playlist = lru_cache(maxsize=32)(self._playlist)
 
     def create(self, browser):
         now = int(time.time())
@@ -209,6 +211,7 @@ class SpotifyAccounts:
             db.execute("DELETE FROM spotify_grants WHERE browser=?", (browser,))
         self.cached_home.cache_clear()
         self.cached_liked.cache_clear()
+        self.cached_playlist.cache_clear()
 
     def home(self, browser):
         return self.cached_home(browser, int(time.monotonic() // 90))
@@ -216,14 +219,11 @@ class SpotifyAccounts:
     def liked_tracks(self, browser, offset):
         return self.cached_liked(browser, offset, int(time.monotonic() // 90))
 
+    def playlist_tracks(self, browser, identity, offset):
+        return self.cached_playlist(browser, identity, offset, int(time.monotonic() // 90))
+
     def discover_weekly(self, browser):
-        token = self._access_token(browser)
-        try:
-            return _find_discover_weekly(token)
-        except SpotifyAuthError as error:
-            if error.status != 401:
-                raise
-        return _find_discover_weekly(self._access_token(browser, rejected=token))
+        return self._authorized(browser, _find_discover_weekly)
 
     def _access_token(self, browser, rejected=None):
         # Spotify can rotate refresh tokens. Serialize refresh and re-read the grant
@@ -247,28 +247,97 @@ class SpotifyAccounts:
                 raise SpotifyAuthError(401)
             return tokens.access
 
-    def _home(self, browser, _cache_window):
+    def _authorized(self, browser, read, *args):
         token = self._access_token(browser)
         try:
-            return _personal_shelves(token)
+            return read(token, *args)
         except SpotifyAuthError as error:
             if error.status != 401:
                 raise
-        return _personal_shelves(self._access_token(browser, rejected=token))
+        return read(self._access_token(browser, rejected=token), *args)
+
+    def _home(self, browser, _cache_window):
+        return self._authorized(browser, _personal_shelves)
 
     def _liked(self, browser, offset, _cache_window):
-        path = "/v1/me/tracks?" + urlencode({"limit": LIKED_PAGE_SIZE, "offset": offset})
-        token = self._access_token(browser)
-        try:
-            result = _spotify_json("api.spotify.com", path, token=token)
-        except SpotifyAuthError as error:
-            if error.status != 401:
-                raise
-            result = _spotify_json("api.spotify.com", path, token=self._access_token(browser, rejected=token))
-        items = result.get("items")
-        if not isinstance(items, list):
-            raise SpotifyAuthError()
-        return _personal_cards(items, "track"), bool(result.get("next"))
+        return self._authorized(browser, _track_page, "/v1/me/tracks", offset)
+
+    def _playlist(self, browser, identity, offset, _cache_window):
+        return self._authorized(browser, _playlist_page, identity, offset)
+
+
+@dataclass(frozen=True)
+class SpotifyTrack:
+    number: int
+    identity: str
+    title: str
+    artists: str
+    album: str
+    added: str
+    duration: str
+    artwork: str
+
+
+def _track_page(token, path, offset):
+    result = _spotify_json("api.spotify.com", path + "?" + urlencode({
+        "limit": TRACK_PAGE_SIZE, "offset": offset,
+    }), token=token)
+    items = result.get("items")
+    if not isinstance(items, list):
+        raise SpotifyAuthError()
+    tracks = []
+    for number, wrapper in enumerate(items, offset + 1):
+        if not isinstance(wrapper, dict):
+            continue
+        track = wrapper.get("item") or wrapper.get("track")
+        if not isinstance(track, dict) or track.get("type", "track") != "track":
+            continue
+        identity = track.get("id")
+        title = _name(track.get("name"))
+        if not isinstance(identity, str) or not re.fullmatch(r"[a-zA-Z0-9]{22}", identity) or not title:
+            continue
+        artist_items = track.get("artists")
+        artists = ", ".join(filter(None, (_name(artist.get("name")) for artist in artist_items
+                                        if isinstance(artist, dict))))[:150] if isinstance(artist_items, list) else ""
+        album = track.get("album") if isinstance(track.get("album"), dict) else {}
+        added = ""
+        if isinstance(wrapper.get("added_at"), str):
+            try:
+                day = date.fromisoformat(wrapper["added_at"][:10])
+                added = f"{day:%b} {day.day}, {day.year}"
+            except ValueError:
+                pass
+        milliseconds = track.get("duration_ms")
+        duration = ""
+        if isinstance(milliseconds, int) and milliseconds >= 0:
+            minutes, seconds = divmod(milliseconds // 1000, 60)
+            duration = f"{minutes}:{seconds:02d}"
+        tracks.append(SpotifyTrack(number, identity, title, artists, _name(album.get("name")),
+                                   added, duration, _artwork_url(album.get("images"))))
+    return tuple(tracks), bool(result.get("next"))
+
+
+def _name(value):
+    return value.strip()[:150] if isinstance(value, str) else ""
+
+
+def _playlist_page(token, identity, offset):
+    path = f"/v1/playlists/{identity}"
+    title, artwork = public_playlist_header(identity)
+    try:
+        info = _spotify_json("api.spotify.com", path + "?" + urlencode({"fields": "name,images"}), token=token)
+        title = _name(info.get("name")) or title
+        artwork = _artwork_url(info.get("images")) or artwork
+    except SpotifyAuthError as error:
+        if error.status == 401:
+            raise
+    try:
+        tracks, more = _track_page(token, path + "/items", offset)
+    except SpotifyAuthError as error:
+        if error.status not in (403, 404):
+            raise
+        return title, artwork, (), False, False
+    return title, artwork, tracks, more, True
 
 
 def _personal_shelves(token):
@@ -423,6 +492,15 @@ QUICK_PICKS = tuple(
     for _, kind, items in BROWSE_SHELVES
     if index < len(items)
 )[:8]
+
+
+def public_playlist_header(identity):
+    for _, kind, items in BROWSE_SHELVES:
+        if kind == "playlist":
+            for name, playlist, artwork in items:
+                if playlist == identity:
+                    return name, artwork
+    return "Spotify playlist", ""
 
 
 def home_quick_picks(signed_in, discover=None, suggestions=()):

@@ -25,8 +25,8 @@ from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
-    BROWSE_SHELVES, LIKED_PAGE_SIZE, SPOTIFY_SESSION_LIFETIME, SpotifyAccounts, SpotifyAuthError, SpotifyOAuth,
-    home_quick_picks,
+    BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
+    SpotifyOAuth, home_quick_picks, public_playlist_header,
 )
 from .vibravid import VibraVid, VibraVidError
 
@@ -351,7 +351,9 @@ def create_app(config=None):
         category = request.args.get("category")
         if collection or not any(shelf[1] == category for shelf in BROWSE_SHELVES):
             category = None
-        liked_offset = max(0, request.args.get("offset", 0, type=int)) if collection == "liked" else 0
+        playlist = request.args.get("playlist", "")
+        playlist = playlist if not collection and re.fullmatch(r"[a-zA-Z0-9]{22}", playlist) else None
+        offset = max(0, request.args.get("offset", 0, type=int)) if playlist or collection == "liked" else 0
         embed_url = ""
         error = ""
         if link:
@@ -361,6 +363,8 @@ def create_app(config=None):
             )
             if match:
                 kind, identity = match.groups()
+                if kind == "playlist" and request.args.get("play") != "1":
+                    return redirect(url_for("spotify", category=category, playlist=identity))
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
             else:
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
@@ -369,21 +373,24 @@ def create_app(config=None):
         discover, suggestions = None, ()
         browse_notice = ""
         reconnect = bool(name and not grant)
-        liked_tracks, liked_more, collection_consent = (), False, False
+        tracks, more_tracks, collection_consent = (), False, False
+        list_title, list_artwork = "", ""
         if collection == "liked" and not embed_url:
+            list_title = "Liked Songs"
             if not grant:
                 browse_notice = "Connect Spotify to see your Liked Songs."
                 collection_consent = True
             else:
                 try:
-                    liked_tracks, liked_more = spotify_pairs.liked_tracks(grant, liked_offset)
-                    if not liked_tracks and not liked_more:
+                    tracks, more_tracks = spotify_pairs.liked_tracks(grant, offset)
+                    if not tracks and not more_tracks:
                         browse_notice = "Spotify returned no songs on this page."
                 except SpotifyAuthError as auth_error:
                     collection_consent = auth_error.status in (400, 401, 403)
                     browse_notice = ("Approve library access to see your Liked Songs."
                                      if collection_consent else "Spotify couldn’t load your Liked Songs. Try again.")
         elif collection == "discover-weekly" and not embed_url:
+            list_title = "Discover Weekly"
             if not grant:
                 browse_notice = "Connect your Spotify library to open your Discover Weekly."
                 collection_consent = True
@@ -393,10 +400,26 @@ def create_app(config=None):
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t check your playlists. Try again."
             if discover:
-                return redirect(url_for("spotify", link=f"https://open.spotify.com/playlist/{discover[1]}"))
+                return redirect(url_for("spotify", playlist=discover[1]))
             if not browse_notice:
                 browse_notice = ("Save Spotify’s Discover Weekly playlist in the Spotify app, "
                                  "then open this shortcut again.")
+        elif playlist and not embed_url:
+            list_title, list_artwork = public_playlist_header(playlist)
+            if not grant:
+                browse_notice = "Sign in to browse this playlist’s songs."
+                collection_consent = True
+            else:
+                try:
+                    list_title, list_artwork, tracks, more_tracks, available = (
+                        spotify_pairs.playlist_tracks(grant, playlist, offset)
+                    )
+                    if not available:
+                        browse_notice = "Spotify hasn’t shared this playlist’s track list. You can still open its player."
+                    elif not tracks:
+                        browse_notice = "Spotify returned no songs on this page."
+                except SpotifyAuthError:
+                    browse_notice = "Spotify couldn’t load this playlist’s songs. Try again."
         elif grant and not embed_url and category != "album":
             try:
                 personal_shelves, discover, suggestions, unavailable = spotify_pairs.home(grant)
@@ -408,19 +431,16 @@ def create_app(config=None):
                 reconnect = auth_error.status in (400, 401, 403)
                 if not reconnect:
                     browse_notice = "Spotify activity is temporarily unavailable."
-        if collection:
-            shelves = [("Liked Songs", "track", liked_tracks)] if liked_tracks else []
-        else:
-            shelves = [shelf for shelf in personal_shelves + BROWSE_SHELVES if not category or shelf[1] == category]
+        shelves = [shelf for shelf in personal_shelves + BROWSE_SHELVES if not category or shelf[1] == category]
         quick_picks = home_quick_picks(bool(name), discover, suggestions)
         featured = next((pick for pick in quick_picks if pick[3]), quick_picks[0])
         return render_template(
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
-            spotify_browse_notice=browse_notice, collection=collection,
-            liked_offset=liked_offset or None, liked_more=liked_more, collection_consent=collection_consent,
-            liked_page_size=LIKED_PAGE_SIZE,
+            spotify_browse_notice=browse_notice, collection=collection, playlist=playlist,
+            list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
+            track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE, collection_consent=collection_consent,
         ), 400 if error else 200
 
     @app.get("/")

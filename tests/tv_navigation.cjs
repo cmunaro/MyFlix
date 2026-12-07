@@ -32,6 +32,7 @@ function screen(storage = {}, height = 900, options = {}) {
   const location = {pathname: options.pathname || '/', search: options.search || ''};
   const rails = [0, 1].map((row) => {
     const rail = element({'aria-label': row === 0 ? 'Continue watching' : 'Season 1'}); rail.offsetLeft = 0; rail.clientWidth = 600; rail.scrollLeft = 0;
+    if (options.vertical && row === 0) rail.setAttribute('data-vertical-rail', '');
     rail.scrollWidth = row === 0 ? 2400 : 1200;
     rail.parentNode = {buttons: [], appendChild(el) { this.buttons.push(el); },
       getBoundingClientRect: () => ({top: 650 + row * 350 - window.pageYOffset, height: 310})};
@@ -99,6 +100,24 @@ assert.equal(spotifyBrowse.document.activeElement, spotifyBrowse.afterRails, 'Do
 const spotifyPlayer = screen({}, 900, {pathname: '/spotify', search: '?link=track', backHref: '/spotify'});
 spotifyPlayer.key(461);
 assert.equal(spotifyPlayer.location.href, '/spotify', 'Back from the Spotify player returns to Spotify browsing');
+const trackOptions = {pathname: '/spotify', search: '?collection=liked', afterRails: true, vertical: true, pointer: true};
+const tracks = screen({}, 900, trackOptions);
+const trackRows = tracks.rails[0].cards;
+assert.equal(tracks.rails[0].parentNode.buttons.length, 0, 'vertical track lists have no shelf arrows');
+tracks.key(40);
+assert.equal(tracks.document.activeElement, trackRows[0], 'Down enters the track list');
+tracks.key(40);
+assert.equal(tracks.document.activeElement, trackRows[1], 'Down moves to the next song');
+tracks.key(39);
+assert.equal(tracks.document.activeElement, trackRows[1], 'Right does not jump to a different song');
+const returnedTracks = screen(tracks.storage, 900, trackOptions);
+assert.equal(returnedTracks.document.activeElement, returnedTracks.rails[0].cards[1], 'song focus returns after playback');
+tracks.key(38);
+tracks.key(38);
+assert.equal(tracks.document.activeElement, tracks.hero, 'Up from the first song returns to the list action');
+trackRows[trackRows.length - 1].focus();
+tracks.key(40);
+assert.equal(tracks.document.activeElement, tracks.afterRails, 'Down from the final song reaches pagination');
 const discovery = screen();
 discovery.rails[0].cards[0].setAttribute('data-discovery', '');
 discovery.rails[0].cards[0].setAttribute('data-media-id', 'discover-tv-7');
