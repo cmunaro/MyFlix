@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+from itsdangerous import URLSafeTimedSerializer
 
 from deploy.vibravid_publish import main as publish_hook, publish
 from myflix.app import create_app
@@ -56,7 +57,7 @@ class MyFlixTest(unittest.TestCase):
         csp = response.headers["Content-Security-Policy"]
         self.assertIn("frame-src https://open.spotify.com", csp)
         self.assertIn("script-src 'self';", csp)
-        self.assertIn("img-src 'self' https://i.scdn.co;", csp)
+        self.assertIn("img-src 'self' https://*.scdn.co https://*.spotifycdn.com;", csp)
         home = self.client.get("/")
         self.assertIn(b'href="/spotify"', home.data)
         self.assertNotIn(b'class="spotify-account-link"', home.data)
@@ -95,7 +96,10 @@ class MyFlixTest(unittest.TestCase):
         authorize = parse_qs(target.query)
         self.assertEqual((target.scheme, target.hostname, target.path), ("https", "accounts.spotify.com", "/authorize"))
         self.assertEqual(authorize["redirect_uri"], [origin + "/spotify/callback"])
-        self.assertEqual(authorize["scope"], ["user-read-private"])
+        self.assertEqual(set(authorize["scope"][0].split()), {
+            "user-read-private", "playlist-read-private", "playlist-read-collaborative", "user-read-recently-played",
+        })
+        self.assertEqual(authorize["show_dialog"], ["true"])
         self.assertEqual(authorize["code_challenge_method"], ["S256"])
         state = authorize["state"][0]
         self.assertEqual(phone.get("/spotify/pair/qr").status_code, 404)
@@ -107,7 +111,7 @@ class MyFlixTest(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
             upstream.assert_not_called()
         with patch("myflix.spotify._spotify_json", side_effect=[
-                {"access_token": "private-token", "refresh_token": "private-refresh"},
+                {"access_token": "private-token", "refresh_token": "private-refresh", "expires_in": 3600},
                 {"display_name": "Example listener"}]) as upstream:
             response = phone.get("/spotify/callback", base_url=origin,
                                  query_string={"code": "my-code", "state": state})
@@ -130,10 +134,52 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(claim.json["status"], "ready")
         self.assertNotIn("private-token", str(claim.headers))
         self.assertNotIn("private-refresh", str(claim.headers))
-        self.assertIn(b'aria-label="Spotify account for Example listener"', tv.get("/spotify").data)
+        with connect(self.database) as db:
+            db.execute("UPDATE spotify_grants SET token_expires=0")
+        recently_played = {"items": [{"track": {
+            "id": "0VjIjW4GlUZAMYd2vXMi3b", "name": "Recently listened song",
+            "album": {"images": [{"url": "https://i.scdn.co/image/recent-cover"}]},
+        }}] * 2}
+        playlists = {"items": [{
+            "id": "37i9dQZF1DXcBWIGoYBM5M", "name": "A personal playlist",
+            "images": [{"url": "https://mosaic.scdn.co/image/private-cover"}],
+        }, None]}
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                {"access_token": "renewed-token", "expires_in": 3600}, recently_played, playlists]) as upstream:
+            home = tv.get("/spotify")
+            self.assertIn(b'aria-label="Spotify account for Example listener"', home.data)
+            self.assertIn(b'data-rail aria-label="Recently played"', home.data)
+            self.assertIn(b'data-rail aria-label="Your playlists"', home.data)
+            self.assertLess(home.data.index(b'data-rail aria-label="Your playlists"'),
+                            home.data.index(b'data-rail aria-label="Playlists"'))
+            self.assertIn(b'id="spotify-feature-title">Recently listened song', home.data)
+            self.assertIn(b'https://mosaic.scdn.co/image/private-cover', home.data)
+            self.assertNotIn(b"renewed-token", home.data)
+            self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
+            self.assertNotIn(b"A personal playlist", phone.get("/spotify").data)
+        self.assertEqual(upstream.call_count, 3)
+        self.assertEqual(upstream.call_args_list[0].kwargs["form"]["refresh_token"], "private-refresh")
+        self.assertEqual(upstream.call_args_list[1].kwargs["token"], "renewed-token")
         self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
         self.assertNotIn(b"Example listener", tv.get("/spotify").data)
         self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "expired")
+        with connect(self.database) as db:
+            self.assertIsNone(db.execute("SELECT browser FROM spotify_grants").fetchone())
+
+    def test_spotify_profile_only_sign_in_offers_a_new_qr_code(self):
+        origin = "https://192.168.1.38:8443"
+        with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"):
+            app = create_app({
+                "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
+                "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
+            })
+        tv = app.test_client()
+        legacy = URLSafeTimedSerializer(app.secret_key, salt="spotify-tv/test-client/" + origin)
+        tv.set_cookie("myflix_spotify_profile", legacy.dumps("Example listener"), path="/spotify")
+        with patch("myflix.spotify._spotify_json") as upstream:
+            self.assertIn(b"Connect library", tv.get("/spotify").data)
+            self.assertIn(b'id="spotify-pair-qr"', tv.get("/spotify/account?reconnect=1").data)
+            upstream.assert_not_called()
 
     def test_spotify_category_filters_shelves_and_returns_from_player(self):
         response = self.client.get("/spotify?category=album")

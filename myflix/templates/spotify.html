@@ -5,7 +5,7 @@
 {% if embed_url %}
 <script src="{{ url_for('static', filename='spotify.js', v='embed-2') }}" defer></script>
 {% elif not category %}
-<script src="{{ url_for('static', filename='spotify-home.js', v='1') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify-home.js', v='2') }}" defer></script>
 {% endif %}
 {% endblock %}
 {% block header_navigation %}
@@ -19,14 +19,14 @@
 {% endif %}
 {% endblock %}
 {% block header_actions %}
-<a class="spotify-account-link" href="{{ url_for('spotify_account') }}"{% if spotify_profile %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
-  {{ spotify_profile or 'Sign in' }}
+<a class="spotify-account-link" href="{{ url_for('spotify_account', reconnect=1 if spotify_reconnect else none) }}"{% if spotify_profile and not spotify_reconnect %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
+  {{ 'Connect library' if spotify_reconnect else spotify_profile or 'Sign in' }}
 </a>
 {% endblock %}
 {% macro card(kind, title, identity, artwork, shortcut=false) %}
 <a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}>
   <div class="tile-picture">
-    <img src="https://i.scdn.co/image/{{ artwork }}" alt=""{% if not shortcut %} loading="lazy"{% endif %}>
+    <img {% if artwork %}src="{{ artwork }}"{% else %}hidden{% endif %} alt=""{% if not shortcut %} loading="lazy"{% endif %}>
   </div>
   <div class="tile-caption"><strong>{{ title }}</strong></div>
 </a>
@@ -46,6 +46,7 @@
     <p id="spotify-status" role="status">Loading Spotify…</p>
   </section>
   {% else %}
+  {% if spotify_browse_notice %}<p class="spotify-browse-notice" role="status">{{ spotify_browse_notice }}</p>{% endif %}
   {% if not category %}
   {% set featured_kind, featured_title, featured_identity, featured_artwork = quick_picks[0] %}
   <div data-rail-group>
@@ -54,7 +55,7 @@
         <h1 id="spotify-feature-title">{{ featured_title }}</h1>
         <p id="spotify-feature-kind">{{ featured_kind|capitalize }}</p>
       </div>
-      <img id="spotify-feature-art" src="https://i.scdn.co/image/{{ featured_artwork }}" alt="">
+      <img id="spotify-feature-art" {% if featured_artwork %}src="{{ featured_artwork }}"{% else %}hidden{% endif %} alt="">
     </section>
     <section class="tv-shelf spotify-picks" data-shelf>
       <h2>Quick picks</h2>

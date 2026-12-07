@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ session.csrf }}">
   <title>{% block title %}MyFlix{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='tv.css', v='spotify-qr') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tv.css', v='spotify-personal') }}">
   <script src="{{ url_for('static', filename='tv.js', v='spotify-tv') }}" defer></script>
   {% if request.endpoint == 'home' %}
   <script src="{{ url_for('static', filename='notifications.js') }}" defer></script>

@@ -175,6 +175,7 @@
 .spotify-content { padding: 96px 0 42px; }
 .spotify-content h1 { margin: 0 0 20px; font-size: 46px; }
 .spotify-browse { background: linear-gradient(#1a2721 0, #151d19 285px, #141414 560px); }
+.spotify-browse-notice { margin: 0 4% 12px; color: var(--muted); font-size: 17px; }
 .tv-header .spotify-filters { margin: 0 auto; justify-content: center; }
 .tv-header .spotify-filters a {
   margin: 0 4px;
@@ -225,6 +226,11 @@
   line-height: 1.05;
   letter-spacing: -2px;
   overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 2.1em;
+  overflow: hidden;
 }
 .spotify-feature p { margin: 0; color: #c5dace; font-size: 18px; }
 .spotify-feature img {
@@ -265,7 +271,15 @@
 .spotify-picks .spotify-shortcut:focus { background: #395c4d; transform: none; }
 .spotify-shortcut .tile-picture { flex: 0 0 48px; height: 48px; padding: 0; }
 .spotify-shortcut .tile-caption { min-width: 0; padding: 0 0 0 14px; }
-.spotify-shortcut .tile-caption strong { font-size: 17px; line-height: 1.2; }
+.spotify-shortcut .tile-caption strong {
+  font-size: 17px;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 2.4em;
+  overflow: hidden;
+}
 @media (min-width: 1700px) {
   .spotify-view .tv-header { height: 96px; }
   .spotify-content { padding-top: 112px; }

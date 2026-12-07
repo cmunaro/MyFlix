@@ -26,6 +26,14 @@ def initialize(path):
                 verifier TEXT NOT NULL, expires INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'waiting', profile TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS spotify_grants (
+                browser TEXT PRIMARY KEY,
+                profile TEXT NOT NULL,
+                access_token TEXT NOT NULL,
+                refresh_token TEXT NOT NULL,
+                token_expires INTEGER NOT NULL,
+                expires INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS media (
                 id INTEGER PRIMARY KEY,
                 root TEXT NOT NULL,
@@ -188,6 +196,10 @@ def initialize(path):
                 (SELECT id FROM subscriptions WHERE mode IN ('notify','paused'))""")
             db.execute("UPDATE subscriptions SET mode='baseline',next_check=0 WHERE mode IN ('notify','paused')")
             db.execute("PRAGMA user_version=4")
+        if db.execute("PRAGMA user_version").fetchone()[0] < 5:
+            # Profile-only codes cannot grant access to playlists or listening history.
+            db.execute("DELETE FROM spotify_pairings")
+            db.execute("PRAGMA user_version=5")
 
 
 def settings(db):

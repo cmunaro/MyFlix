@@ -3,17 +3,45 @@
 import base64
 import hashlib
 import json
+import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from http.client import HTTPSConnection, HTTPException
+from threading import Lock
 from urllib.parse import SplitResult, urlencode, urlsplit
 
 from .db import connect
 
 
 class SpotifyAuthError(Exception):
-    pass
+    def __init__(self, status=None):
+        self.status = status
+
+
+SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-collaborative",
+                  "user-read-recently-played")
+SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
+
+
+@dataclass(frozen=True)
+class SpotifyTokens:
+    access: str
+    refresh: str
+    expires: int
+
+    @classmethod
+    def from_response(cls, response, previous_refresh=""):
+        access = response.get("access_token")
+        refresh = response.get("refresh_token") or previous_refresh
+        expires_in = response.get("expires_in")
+        if (not all(isinstance(value, str) and re.fullmatch(r"[!-~]{1,4096}", value)
+                    for value in (access, refresh))
+                or not isinstance(expires_in, int) or expires_in <= 0):
+            raise SpotifyAuthError()
+        return cls(access, refresh, int(time.time()) + expires_in)
 
 
 @dataclass(frozen=True)
@@ -41,33 +69,42 @@ class SpotifyOAuth:
     def authorization_url(self, state, verifier):
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         params = urlencode({
-            "response_type": "code", "client_id": self.client_id, "scope": "user-read-private",
+            "response_type": "code", "client_id": self.client_id, "scope": " ".join(SPOTIFY_SCOPES),
+            "show_dialog": "true",
             "redirect_uri": self.callback.geturl(), "state": state,
             "code_challenge_method": "S256", "code_challenge": challenge,
         })
         return f"https://accounts.spotify.com/authorize?{params}"
 
-    def profile(self, code, verifier):
-        token = _spotify_json(
+    def authorize(self, code, verifier):
+        response = _spotify_json(
             "accounts.spotify.com", "/api/token",
             form={
                 "grant_type": "authorization_code", "code": code, "client_id": self.client_id,
                 "redirect_uri": self.callback.geturl(), "code_verifier": verifier,
             },
-        ).get("access_token")
-        if not isinstance(token, str) or not token.isascii() or not token or len(token) > 4096:
-            raise SpotifyAuthError()
-        profile = _spotify_json("api.spotify.com", "/v1/me", token=token)
+        )
+        scopes = response.get("scope")
+        if scopes is not None and (not isinstance(scopes, str) or not set(SPOTIFY_SCOPES).issubset(scopes.split())):
+            raise SpotifyAuthError(403)
+        tokens = SpotifyTokens.from_response(response)
+        profile = _spotify_json("api.spotify.com", "/v1/me", token=tokens.access)
         for field in ("display_name", "account_id", "id"):
             name = profile.get(field)
             if isinstance(name, str) and name.strip():
-                return name.strip()[:100]
+                return name.strip()[:100], tokens
         raise SpotifyAuthError()
+
+    def refresh(self, refresh_token):
+        response = _spotify_json("accounts.spotify.com", "/api/token", form={
+            "grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": self.client_id,
+        })
+        return SpotifyTokens.from_response(response, refresh_token)
 
 
 def _spotify_json(host, path, *, form=None, token=None):
     # Fixed hosts, TLS verification, and no redirect following for OAuth credentials.
-    connection = HTTPSConnection(host, timeout=7)
+    connection = HTTPSConnection(host, timeout=5)
     headers = {"Accept": "application/json"}
     if form is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -78,9 +115,9 @@ def _spotify_json(host, path, *, form=None, token=None):
                            urlencode(form) if form is not None else None, headers)
         with connection.getresponse() as response:
             if response.status != 200:
-                raise SpotifyAuthError()
-            raw = response.read(64 * 1024 + 1)
-        if len(raw) > 64 * 1024:
+                raise SpotifyAuthError(response.status)
+            raw = response.read(256 * 1024 + 1)
+        if len(raw) > 256 * 1024:
             raise SpotifyAuthError()
         result = json.loads(raw)
         if not isinstance(result, dict):
@@ -92,16 +129,20 @@ def _spotify_json(host, path, *, form=None, token=None):
         connection.close()
 
 
-class SpotifyPairings:
+class SpotifyAccounts:
     """Keep Spotify's public OAuth state separate from the TV's private claim."""
 
-    def __init__(self, database):
+    def __init__(self, database, oauth):
         self.database = database
+        self.oauth = oauth
+        self.token_lock = Lock()
+        self.cached_home = lru_cache(maxsize=32)(self._home)
 
     def create(self, browser):
         now = int(time.time())
         with connect(self.database) as db:
             db.execute("DELETE FROM spotify_pairings WHERE expires <= ?", (now,))
+            db.execute("DELETE FROM spotify_grants WHERE expires <= ?", (now,))
             db.execute(
                 "INSERT OR IGNORE INTO spotify_pairings(state,browser,verifier,expires) VALUES (?,?,?,?)",
                 (secrets.token_urlsafe(32), browser, secrets.token_urlsafe(48), now + 600),
@@ -110,7 +151,7 @@ class SpotifyPairings:
     def for_browser(self, browser):
         with connect(self.database) as db:
             return db.execute(
-                "SELECT state,verifier,status,profile FROM spotify_pairings WHERE browser=? AND expires>?",
+                "SELECT state,verifier,status FROM spotify_pairings WHERE browser=? AND expires>?",
                 (browser, int(time.time())),
             ).fetchone()
 
@@ -126,19 +167,144 @@ class SpotifyPairings:
                 return pair["verifier"]
         return None
 
-    def finish(self, state, status, profile=""):
+    def finish(self, state, status, profile="", tokens=None):
+        with connect(self.database) as db:
+            pair = db.execute(
+                """UPDATE spotify_pairings SET status=?
+                   WHERE state=? AND status='checking' AND expires>? RETURNING browser,expires""",
+                (status, state, int(time.time())),
+            ).fetchone()
+            if pair and tokens:
+                db.execute(
+                    """INSERT INTO spotify_grants(browser,profile,access_token,refresh_token,token_expires,expires)
+                       VALUES (?,?,?,?,?,?)""",
+                    (pair["browser"], profile, tokens.access, tokens.refresh, tokens.expires, pair["expires"]),
+                )
+            return bool(pair)
+
+    def claim(self, browser):
+        now = int(time.time())
         with connect(self.database) as db:
             return bool(db.execute(
-                "UPDATE spotify_pairings SET status=?,profile=? WHERE state=? AND status='checking' AND expires>?",
-                (status, profile, state, int(time.time())),
+                """UPDATE spotify_grants SET expires=? WHERE browser=? AND expires>?
+                   AND EXISTS (SELECT 1 FROM spotify_pairings WHERE browser=? AND status='ready' AND expires>?)""",
+                (now + SPOTIFY_SESSION_LIFETIME, browser, now, browser, now),
             ).rowcount)
+
+    def profile_name(self, browser):
+        with connect(self.database) as db:
+            profile = db.execute("SELECT profile FROM spotify_grants WHERE browser=? AND expires>?",
+                                 (browser, int(time.time()))).fetchone()
+        return profile["profile"] if profile else None
 
     def remove(self, browser):
         with connect(self.database) as db:
             db.execute("DELETE FROM spotify_pairings WHERE browser=?", (browser,))
 
+    def disconnect(self, browser):
+        with connect(self.database) as db:
+            db.execute("DELETE FROM spotify_grants WHERE browser=?", (browser,))
+        self.cached_home.cache_clear()
 
-BROWSE_SHELVES = (
+    def home(self, browser):
+        return self.cached_home(browser, int(time.monotonic() // 90))
+
+    def _access_token(self, browser, rejected=None):
+        # Spotify can rotate refresh tokens. Serialize refresh and re-read the grant
+        # so a concurrent browse request uses the replacement token.
+        with self.token_lock:
+            with connect(self.database) as db:
+                grant = db.execute("SELECT * FROM spotify_grants WHERE browser=? AND expires>?",
+                                   (browser, int(time.time()))).fetchone()
+            if not grant:
+                raise SpotifyAuthError(401)
+            if grant["access_token"] != rejected and grant["token_expires"] > time.time() + 30:
+                return grant["access_token"]
+            tokens = self.oauth.refresh(grant["refresh_token"])
+            with connect(self.database) as db:
+                updated = db.execute(
+                    """UPDATE spotify_grants SET access_token=?,refresh_token=?,token_expires=?
+                       WHERE browser=? AND expires>?""",
+                    (tokens.access, tokens.refresh, tokens.expires, browser, int(time.time())),
+                ).rowcount
+            if not updated:
+                raise SpotifyAuthError(401)
+            return tokens.access
+
+    def _home(self, browser, _cache_window):
+        token = self._access_token(browser)
+        try:
+            return _personal_shelves(token)
+        except SpotifyAuthError as error:
+            if error.status != 401:
+                raise
+        return _personal_shelves(self._access_token(browser, rejected=token))
+
+
+def _personal_shelves(token):
+    shelves = []
+    unavailable = False
+    for heading, kind, path in (
+        ("Recently played", "track", "/v1/me/player/recently-played?limit=20"),
+        ("Your playlists", "playlist", "/v1/me/playlists?limit=20"),
+    ):
+        try:
+            result = _spotify_json("api.spotify.com", path, token=token)
+        except SpotifyAuthError as error:
+            if error.status == 401:
+                raise
+            logging.getLogger(__name__).warning("Spotify could not load %s (HTTP status: %s)", heading, error.status)
+            unavailable = True
+            continue
+        items = result.get("items")
+        if not isinstance(items, list):
+            unavailable = True
+            continue
+        cards = _personal_cards(items, kind)
+        if cards:
+            shelves.append((heading, kind, cards))
+    return tuple(shelves), unavailable
+
+
+def _personal_cards(items, kind):
+    cards = []
+    seen = set()
+    for wrapper in items:
+        if not isinstance(wrapper, dict):
+            continue
+        item = wrapper.get("track") if kind == "track" else wrapper
+        if not isinstance(item, dict):
+            continue
+        identity = item.get("id")
+        name = item.get("name")
+        if (not isinstance(identity, str) or not re.fullmatch(r"[a-zA-Z0-9]{22}", identity)
+                or identity in seen or not isinstance(name, str) or not name.strip()):
+            continue
+        seen.add(identity)
+        source = item.get("album") if kind == "track" else item
+        images = source.get("images") if isinstance(source, dict) else None
+        cards.append((name.strip()[:150], identity, _artwork_url(images)))
+    return tuple(cards)
+
+
+def _artwork_url(images):
+    if not isinstance(images, list):
+        return ""
+    for image in images:
+        address = image.get("url") if isinstance(image, dict) else None
+        if not isinstance(address, str) or len(address) > 2048:
+            continue
+        try:
+            url = urlsplit(address)
+        except ValueError:
+            continue
+        if (url.scheme == "https" and url.hostname and url.username is None
+                and url.hostname.endswith((".scdn.co", ".spotifycdn.com"))):
+            return address
+    return ""
+
+
+_PUBLIC_SELECTIONS = (
     ("Playlists", "playlist", (
         ("Today’s Top Hits", "37i9dQZF1DXcBWIGoYBM5M", "ab67706f00000002ae9e9a623f64b07a8e706e68"),
         ("New Music Friday", "37i9dQZF1DX4JAvHpjipBk", "ab67706f000000026d171c79d904afa44b46a94b"),
@@ -165,9 +331,25 @@ BROWSE_SHELVES = (
     )),
 )
 
+BROWSE_SHELVES = tuple(
+    (heading, kind, tuple((name, identity, "https://i.scdn.co/image/" + artwork)
+                          for name, identity, artwork in items))
+    for heading, kind, items in _PUBLIC_SELECTIONS
+)
+
 QUICK_PICKS = tuple(
     (kind, *items[index])
     for index in range(3)
     for _, kind, items in BROWSE_SHELVES
     if index < len(items)
 )[:8]
+
+
+def home_quick_picks(personal_shelves):
+    picks = {}
+    for _, kind, items in personal_shelves:
+        for item in items[:4]:
+            picks.setdefault(item[1], (kind, *item))
+    for pick in QUICK_PICKS:
+        picks.setdefault(pick[2], pick)
+    return tuple(picks.values())[:8]

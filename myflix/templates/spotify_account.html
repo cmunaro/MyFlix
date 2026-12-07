@@ -35,7 +35,8 @@
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
         <button>Sign out</button>
       </form>
-      {% elif pair_status %}
+      {% endif %}
+      {% if pair_status %}
       <form method="post" action="{{ url_for('spotify_pair_restart') }}">
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
         <button>New code</button>

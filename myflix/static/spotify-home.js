@@ -9,7 +9,10 @@
     if (!type) { return; }
     title.textContent = card.querySelector('strong').textContent;
     kind.textContent = type.charAt(0).toUpperCase() + type.slice(1);
-    artwork.src = card.querySelector('img').src;
+    var source = card.querySelector('img').getAttribute('src');
+    artwork.hidden = !source;
+    if (source) { artwork.src = source; }
+    else { artwork.removeAttribute('src'); }
   }
 
   document.addEventListener('focusin', function (event) { showFeature(event.target); });

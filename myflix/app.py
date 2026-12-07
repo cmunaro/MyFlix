@@ -24,7 +24,7 @@ from .monitoring import SeriesMonitor, episode_status, follow, library_episodes,
 from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
-from .spotify import BROWSE_SHELVES, QUICK_PICKS, SpotifyAuthError, SpotifyOAuth, SpotifyPairings
+from .spotify import BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, SpotifyAccounts, SpotifyAuthError, SpotifyOAuth, home_quick_picks
 from .vibravid import VibraVid, VibraVidError
 
 
@@ -60,8 +60,7 @@ def create_app(config=None):
         app.logger.warning("Invalid SPOTIFY_REDIRECT_URI. Spotify sign-in is unavailable.")
         spotify_oauth = None
     spotify_profile_cookie = "myflix_spotify_profile"
-    spotify_profile_lifetime = 30 * 24 * 60 * 60
-    spotify_pairs = SpotifyPairings(database)
+    spotify_pairs = SpotifyAccounts(database, spotify_oauth)
     spotify_qrencode = shutil.which("qrencode")
     if spotify_oauth:
         spotify_scope = spotify_oauth.client_id + "/" + spotify_oauth.origin
@@ -121,7 +120,7 @@ def create_app(config=None):
             # YouTube embeds require an origin referrer, including on a LAN origin.
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         elif request.endpoint == "spotify":
-            response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://i.scdn.co; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
+            response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://*.scdn.co https://*.spotifycdn.com; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
         elif request.endpoint == "spotify_callback":
             response.headers["Referrer-Policy"] = "no-referrer"
         if not request.path.startswith(("/static/", "/media/")):
@@ -211,25 +210,37 @@ def create_app(config=None):
             clear_notices(db, settings(db)["videos_path"])
         return jsonify(ok=True)
 
-    def spotify_name():
+    def spotify_identity():
         cookie = request.cookies.get(spotify_profile_cookie)
         if spotify_oauth and cookie:
             try:
-                return spotify_profile_signer.loads(cookie, max_age=spotify_profile_lifetime)
+                profile = spotify_profile_signer.loads(cookie, max_age=SPOTIFY_SESSION_LIFETIME)
+                if isinstance(profile, str):
+                    return profile, None
+                if isinstance(profile, dict) and isinstance(profile.get("grant"), str):
+                    grant = profile["grant"]
+                    name = spotify_pairs.profile_name(grant)
+                    if name:
+                        return name, grant
             except BadSignature:
                 pass
-        return None
+        return None, None
 
     @app.get("/spotify/account")
     def spotify_account():
-        name = spotify_name()
+        name, grant = spotify_identity()
+        reconnect = request.args.get("reconnect") == "1"
         notice = ""
         status = ""
         if not spotify_oauth:
             notice = "TV sign-in needs a Spotify Client ID and a registered HTTPS callback."
         elif not spotify_qrencode:
             notice = "Install qrencode on the MyFlix server to enable TV sign-in."
-        elif not name:
+        elif not grant or reconnect:
+            if grant and session.get("spotify_pair") == grant:
+                clear_spotify_pair()
+            if name:
+                notice = "Scan again to share your Spotify playlists and recent listening with this TV."
             browser = session.setdefault("spotify_pair", secrets.token_urlsafe(32))
             spotify_pairs.create(browser)
             pair = spotify_pairs.for_browser(browser)
@@ -268,11 +279,18 @@ def create_app(config=None):
     def spotify_pair_status():
         if not spotify_oauth:
             abort(404)
-        pair = spotify_pairs.for_browser(session.get("spotify_pair"))
-        response = jsonify(status=pair["status"] if pair else "expired")
-        if pair and pair["status"] == "ready":
-            response.set_cookie(spotify_profile_cookie, spotify_profile_signer.dumps(pair["profile"]),
-                                max_age=spotify_profile_lifetime, secure=request.is_secure,
+        browser = session.get("spotify_pair")
+        pair = spotify_pairs.for_browser(browser)
+        status = pair["status"] if pair else "expired"
+        if status == "ready" and not spotify_pairs.claim(browser):
+            status = "expired"
+        response = jsonify(status=status)
+        if status == "ready":
+            _, previous_grant = spotify_identity()
+            if previous_grant and previous_grant != browser:
+                spotify_pairs.disconnect(previous_grant)
+            response.set_cookie(spotify_profile_cookie, spotify_profile_signer.dumps({"grant": browser}),
+                                max_age=SPOTIFY_SESSION_LIFETIME, secure=request.is_secure,
                                 httponly=True, samesite="Strict", path="/spotify")
         return response
 
@@ -284,7 +302,7 @@ def create_app(config=None):
     @app.post("/spotify/pair/restart")
     def spotify_pair_restart():
         clear_spotify_pair()
-        return redirect(url_for("spotify_account"), code=303)
+        return redirect(url_for("spotify_account", reconnect=1), code=303)
 
     @app.get("/spotify/callback")
     def spotify_callback():
@@ -296,14 +314,15 @@ def create_app(config=None):
         if not verifier:
             return "This Spotify QR code has expired or was already used. Return to your TV.", 400
         profile = ""
+        tokens = None
         status = "cancelled" if request.args.get("error") == "access_denied" else "failed"
         if code and not request.args.get("error"):
             try:
-                profile = spotify_oauth.profile(code, verifier)
+                profile, tokens = spotify_oauth.authorize(code, verifier)
                 status = "ready"
             except SpotifyAuthError:
                 pass
-        if not spotify_pairs.finish(state, status, profile):
+        if not spotify_pairs.finish(state, status, profile, tokens):
             return "This Spotify QR code has expired. Get a new code on your TV.", 400
         if status == "ready":
             return "Spotify sign-in complete. Return to your TV."
@@ -311,6 +330,9 @@ def create_app(config=None):
 
     @app.post("/spotify/sign-out")
     def spotify_sign_out():
+        _, grant = spotify_identity()
+        if grant:
+            spotify_pairs.disconnect(grant)
         clear_spotify_pair()
         response = redirect(url_for("spotify"), code=303)
         response.delete_cookie(spotify_profile_cookie, secure=request.is_secure, httponly=True,
@@ -321,8 +343,7 @@ def create_app(config=None):
     def spotify():
         link = request.args.get("link", "").strip()
         category = request.args.get("category")
-        selected_shelves = [shelf for shelf in BROWSE_SHELVES if shelf[1] == category]
-        if not selected_shelves:
+        if not any(shelf[1] == category for shelf in BROWSE_SHELVES):
             category = None
         embed_url = ""
         error = ""
@@ -336,10 +357,27 @@ def create_app(config=None):
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
             else:
                 error = "Enter a Spotify link to a song, album, or playlist."
+        name, grant = spotify_identity()
+        personal_shelves = ()
+        browse_notice = ""
+        reconnect = bool(name and not grant)
+        if grant and not embed_url and category != "album":
+            try:
+                personal_shelves, unavailable = spotify_pairs.home(grant)
+                if unavailable:
+                    browse_notice = "Some Spotify activity is temporarily unavailable."
+                elif not personal_shelves:
+                    browse_notice = "Spotify hasn’t returned any playlists or recent listening yet."
+            except SpotifyAuthError as auth_error:
+                reconnect = auth_error.status in (400, 401, 403)
+                if not reconnect:
+                    browse_notice = "Spotify activity is temporarily unavailable."
+        shelves = [shelf for shelf in personal_shelves + BROWSE_SHELVES if not category or shelf[1] == category]
         return render_template(
-            "spotify.html", categories=BROWSE_SHELVES, shelves=selected_shelves or BROWSE_SHELVES,
-            quick_picks=QUICK_PICKS, category=category, embed_url=embed_url, link=link, error=error,
-            spotify_profile=spotify_name(),
+            "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
+            quick_picks=home_quick_picks(personal_shelves), category=category, embed_url=embed_url,
+            link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
+            spotify_browse_notice=browse_notice,
         ), 400 if error else 200
 
     @app.get("/")
