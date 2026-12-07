@@ -21,6 +21,11 @@ def initialize(path):
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY, value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS spotify_pairings (
+                state TEXT PRIMARY KEY, browser TEXT NOT NULL UNIQUE,
+                verifier TEXT NOT NULL, expires INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'waiting', profile TEXT NOT NULL DEFAULT ''
+            );
             CREATE TABLE IF NOT EXISTS media (
                 id INTEGER PRIMARY KEY,
                 root TEXT NOT NULL,

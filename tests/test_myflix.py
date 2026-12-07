@@ -64,79 +64,76 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'aria-label="Search library"', home.data)
         self.assertNotIn("open.spotify.com", home.headers["Content-Security-Policy"])
 
-    def test_spotify_account_setup_requires_a_registered_secure_or_loopback_url(self):
+    def test_spotify_account_setup_requires_a_registered_https_url(self):
         response = self.client.get("/spotify/account")
-        self.assertIn(b"needs a Developer app Client ID", response.data)
+        self.assertIn(b"registered HTTPS callback", response.data)
         self.assertEqual(self.client.get("/spotify/callback?code=unused").status_code, 400)
         app = create_app({
             "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
-            "SPOTIFY_REDIRECT_URI": "http://192.168.1.38:8090/spotify/callback",
+            "SPOTIFY_REDIRECT_URI": "http://127.0.0.1:8090/spotify/callback",
         })
-        response = app.test_client().get("/spotify/account", base_url="http://192.168.1.38:8090")
+        response = app.test_client().get("/spotify/account", base_url="http://127.0.0.1:8090")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"needs a Developer app Client ID", response.data)
+        self.assertIn(b"registered HTTPS callback", response.data)
 
-    def test_spotify_account_pkce_state_profile_and_sign_out(self):
-        origin = "https://myflix.example"
-        app = create_app({
-            "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
-            "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
-        })
-        client = app.test_client()
-        self.assertIn(b'href="https://myflix.example/spotify/account"',
-                      client.get("/spotify", base_url="http://myflix.example").data)
-        start = client.get("/spotify/account", base_url=origin)
-        redirect_parts = urlsplit(start.location)
-        authorize = parse_qs(redirect_parts.query)
-        self.assertEqual((redirect_parts.scheme, redirect_parts.hostname, redirect_parts.path),
-                         ("https", "accounts.spotify.com", "/authorize"))
+    def test_spotify_qr_pairs_the_tv_with_a_separate_phone_session(self):
+        origin = "https://192.168.1.38:8443"
+        with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"):
+            app = create_app({
+                "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
+                "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
+            })
+        tv = app.test_client()
+        phone = app.test_client()
+        self.assertIn(b'id="spotify-pair-qr"', tv.get("/spotify/account").data)
+        with tv.session_transaction() as browser:
+            csrf = {"X-CSRF-Token": browser["csrf"]}
+        with patch("myflix.app.subprocess.run") as encode:
+            encode.return_value.stdout = b"test QR image"
+            self.assertEqual(tv.get("/spotify/pair/qr").mimetype, "image/png")
+        target = urlsplit(encode.call_args.kwargs["input"].decode())
+        authorize = parse_qs(target.query)
+        self.assertEqual((target.scheme, target.hostname, target.path), ("https", "accounts.spotify.com", "/authorize"))
         self.assertEqual(authorize["redirect_uri"], [origin + "/spotify/callback"])
         self.assertEqual(authorize["scope"], ["user-read-private"])
         self.assertEqual(authorize["code_challenge_method"], ["S256"])
-        state_cookie = next(cookie for cookie in start.headers.getlist("Set-Cookie")
-                            if cookie.startswith("myflix_spotify_state="))
-        for attribute in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/spotify/callback"):
-            self.assertIn(attribute, state_cookie)
+        state = authorize["state"][0]
+        self.assertEqual(phone.get("/spotify/pair/qr").status_code, 404)
+        self.assertEqual(tv.post("/spotify/pair/status").status_code, 403)
+        self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "waiting")
+
         with patch("myflix.spotify._spotify_json") as upstream:
-            response = client.get("/spotify/callback?code=payload&state=wrong", base_url=origin)
-            self.assertEqual(response.location, "/spotify/account?status=expired")
+            response = phone.get("/spotify/callback", base_url=origin, query_string={"state": "x" * 43, "code": "none"})
+            self.assertEqual(response.status_code, 400)
             upstream.assert_not_called()
-        start = client.get("/spotify/account", base_url=origin)
-        authorize = parse_qs(urlsplit(start.location).query)
         with patch("myflix.spotify._spotify_json", side_effect=[
                 {"access_token": "private-token", "refresh_token": "private-refresh"},
                 {"display_name": "Example listener"}]) as upstream:
-            response = client.get("/spotify/callback", base_url=origin,
-                                  query_string={"code": "my-code", "state": authorize["state"][0]})
-        self.assertEqual(response.location, "/spotify")
+            response = phone.get("/spotify/callback", base_url=origin,
+                                 query_string={"code": "my-code", "state": state})
+            self.assertEqual(phone.get("/spotify/callback", base_url=origin,
+                                       query_string={"code": "my-code", "state": state}).status_code, 400)
+            self.assertEqual(upstream.call_count, 2)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+        self.assertNotIn("myflix_spotify_profile", str(response.headers))
         verifier = upstream.call_args_list[0].kwargs["form"]["code_verifier"]
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         self.assertEqual(challenge, authorize["code_challenge"][0])
         self.assertEqual(upstream.call_args_list[1].args, ("api.spotify.com", "/v1/me"))
-        self.assertNotIn("private-token", str(response.headers))
-        self.assertNotIn("private-refresh", str(response.headers))
-        self.assertIn(b'aria-label="Spotify account for Example listener"',
-                      client.get("/spotify", base_url=origin).data)
-        self.assertEqual(client.post("/spotify/sign-out", base_url=origin).status_code, 403)
-        with client.session_transaction(base_url=origin) as current_session:
-            csrf = current_session["csrf"]
-        self.assertEqual(client.post("/spotify/sign-out", data={"csrf": csrf}, base_url=origin).status_code, 303)
-        self.assertNotIn(b"Example listener", client.get("/spotify", base_url=origin).data)
 
-    def test_spotify_account_allows_http_callback_only_over_loopback(self):
-        origin = "http://127.0.0.1:8090"
-        app = create_app({
-            "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
-            "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
-        })
-        client = app.test_client()
-        start = client.get("/spotify/account", base_url=origin)
-        self.assertEqual(parse_qs(urlsplit(start.location).query)["redirect_uri"], [origin + "/spotify/callback"])
-        response = client.get("/spotify/account", base_url=origin,
-                              environ_overrides={"REMOTE_ADDR": "192.168.1.201"})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"SSH tunnel", response.data)
+        phone.get("/spotify")
+        with phone.session_transaction() as browser:
+            phone_csrf = {"X-CSRF-Token": browser["csrf"]}
+        self.assertEqual(phone.post("/spotify/pair/status", headers=phone_csrf).json["status"], "expired")
+        claim = tv.post("/spotify/pair/status", headers=csrf)
+        self.assertEqual(claim.json["status"], "ready")
+        self.assertNotIn("private-token", str(claim.headers))
+        self.assertNotIn("private-refresh", str(claim.headers))
+        self.assertIn(b'aria-label="Spotify account for Example listener"', tv.get("/spotify").data)
+        self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
+        self.assertNotIn(b"Example listener", tv.get("/spotify").data)
+        self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "expired")
 
     def test_spotify_category_filters_shelves_and_returns_from_player(self):
         response = self.client.get("/spotify?category=album")

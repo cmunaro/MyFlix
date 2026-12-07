@@ -19,7 +19,7 @@
 {% endif %}
 {% endblock %}
 {% block header_actions %}
-<a class="spotify-account-link" href="{{ spotify_account_url }}"{% if spotify_profile %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
+<a class="spotify-account-link" href="{{ url_for('spotify_account') }}"{% if spotify_profile %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
   {{ spotify_profile or 'Sign in' }}
 </a>
 {% endblock %}

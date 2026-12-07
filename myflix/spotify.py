@@ -4,9 +4,12 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from dataclasses import dataclass
 from http.client import HTTPSConnection, HTTPException
 from urllib.parse import SplitResult, urlencode, urlsplit
+
+from .db import connect
 
 
 class SpotifyAuthError(Exception):
@@ -24,33 +27,25 @@ class SpotifyOAuth:
             return None
         callback = urlsplit(redirect_uri)
         if (callback.path != "/spotify/callback" or callback.query or callback.fragment
-                or not callback.hostname or callback.username is not None
-                or (callback.scheme != "https"
-                    and not (callback.scheme == "http" and callback.hostname in ("127.0.0.1", "::1")))):
-            raise ValueError("Spotify callback requires HTTPS or an explicit HTTP loopback address")
+                or not callback.hostname or callback.username is not None or callback.scheme != "https"):
+            raise ValueError("Spotify TV sign-in requires an HTTPS callback")
         # Reject malformed or out-of-range ports during config validation.
         if callback.port == 0:
             raise ValueError("Invalid Spotify callback port")
         return cls(client_id, callback)
 
     @property
-    def secure(self):
-        return self.callback.scheme == "https"
-
-    @property
     def origin(self):
         return f"{self.callback.scheme}://{self.callback.netloc}"
 
-    def start(self):
-        state = secrets.token_urlsafe(32)
-        verifier = secrets.token_urlsafe(48)
+    def authorization_url(self, state, verifier):
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         params = urlencode({
             "response_type": "code", "client_id": self.client_id, "scope": "user-read-private",
             "redirect_uri": self.callback.geturl(), "state": state,
             "code_challenge_method": "S256", "code_challenge": challenge,
         })
-        return f"https://accounts.spotify.com/authorize?{params}", {"state": state, "verifier": verifier}
+        return f"https://accounts.spotify.com/authorize?{params}"
 
     def profile(self, code, verifier):
         token = _spotify_json(
@@ -95,6 +90,53 @@ def _spotify_json(host, path, *, form=None, token=None):
         raise SpotifyAuthError() from error
     finally:
         connection.close()
+
+
+class SpotifyPairings:
+    """Keep Spotify's public OAuth state separate from the TV's private claim."""
+
+    def __init__(self, database):
+        self.database = database
+
+    def create(self, browser):
+        now = int(time.time())
+        with connect(self.database) as db:
+            db.execute("DELETE FROM spotify_pairings WHERE expires <= ?", (now,))
+            db.execute(
+                "INSERT OR IGNORE INTO spotify_pairings(state,browser,verifier,expires) VALUES (?,?,?,?)",
+                (secrets.token_urlsafe(32), browser, secrets.token_urlsafe(48), now + 600),
+            )
+
+    def for_browser(self, browser):
+        with connect(self.database) as db:
+            return db.execute(
+                "SELECT state,verifier,status,profile FROM spotify_pairings WHERE browser=? AND expires>?",
+                (browser, int(time.time())),
+            ).fetchone()
+
+    def begin(self, state):
+        with connect(self.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            pair = db.execute(
+                "SELECT verifier FROM spotify_pairings WHERE state=? AND status='waiting' AND expires>?",
+                (state, int(time.time())),
+            ).fetchone()
+            if pair:
+                db.execute("UPDATE spotify_pairings SET status='checking',verifier='' WHERE state=?", (state,))
+                return pair["verifier"]
+        return None
+
+    def finish(self, state, status, profile=""):
+        with connect(self.database) as db:
+            return bool(db.execute(
+                "UPDATE spotify_pairings SET status=?,profile=? WHERE state=? AND status='checking' AND expires>?",
+                (status, profile, state, int(time.time())),
+            ).rowcount)
+
+    def remove(self, browser):
+        with connect(self.database) as db:
+            db.execute("DELETE FROM spotify_pairings WHERE browser=?", (browser,))
+
 
 BROWSE_SHELVES = (
     ("Playlists", "playlist", (

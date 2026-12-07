@@ -239,6 +239,7 @@
 .spotify-detail { margin: 0 4%; max-width: 820px; }
 .spotify-actions .button { margin-left: 16px; }
 .spotify-actions form { display: inline-block; }
+.spotify-pair-qr { display: block; width: 300px; max-width: 100%; height: auto; border-radius: 8px; }
 .spotify-link-form { max-width: 910px; padding-top: 12px; }
 .spotify-link-form label { font-size: 22px; margin-bottom: 10px; }
 .spotify-card { flex-basis: calc(15% - 18px); padding: 6px; border-radius: 8px; }
