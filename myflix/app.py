@@ -342,6 +342,25 @@ def create_app(config=None):
                                samesite="Strict", path="/spotify")
         return response
 
+    @app.get("/spotify/artist/<artist>/songs")
+    def spotify_artist_songs(artist):
+        if not re.fullmatch(r"[a-zA-Z0-9]{22}", artist):
+            abort(404)
+        _, grant = spotify_identity()
+        if not grant:
+            abort(401)
+        song_offset = max(0, request.args.get("song_offset", 0, type=int))
+        category = request.args.get("category")
+        track_offset = request.args.get("offset", type=int)
+        try:
+            tracks, more = spotify_pairs.artist_songs(grant, artist, song_offset)
+        except SpotifyAuthError as error:
+            abort(401 if error.status == 401 else 502)
+        return render_template(
+            "spotify_artist_song_page.html", tracks=tracks, artist=artist, category=category,
+            song_offset=song_offset, track_offset=track_offset, more=more,
+        )
+
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()
@@ -357,6 +376,8 @@ def create_app(config=None):
         artist = artist if not (collection or playlist) and re.fullmatch(r"[a-zA-Z0-9]{22}", artist) else None
         release = request.args.get("release", "")
         release = release if artist and re.fullmatch(r"[a-zA-Z0-9]{22}", release) else None
+        song_offset = request.args.get("song_offset", type=int) if artist and not release else None
+        song_anchor = None
         offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
         embed_url = ""
         error = ""
@@ -369,6 +390,8 @@ def create_app(config=None):
                 kind, identity = match.groups()
                 if kind in ("playlist", "artist") and request.args.get("play") != "1":
                     return redirect(url_for("spotify", category=category, **{kind: identity}))
+                if kind == "track" and song_offset is not None:
+                    song_anchor = f"spotify-song-{identity}"
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
             else:
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
@@ -463,7 +486,7 @@ def create_app(config=None):
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
             release=release, releases=releases, more_releases=more_releases, release_page_size=RELEASE_PAGE_SIZE,
-            track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE,
+            track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE, song_offset=song_offset, song_anchor=song_anchor,
             collection_consent=collection_consent,
         ), 400 if error else 200
 

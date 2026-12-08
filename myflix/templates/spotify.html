@@ -4,6 +4,8 @@
 {% block scripts %}
 {% if embed_url %}
 <script src="{{ url_for('static', filename='spotify.js', v='embed-2') }}" defer></script>
+{% elif artist and not release and releases %}
+<script src="{{ url_for('static', filename='spotify-artist.js') }}" defer></script>
 {% elif not category and not list_title %}
 <script src="{{ url_for('static', filename='spotify-home.js', v='2') }}" defer></script>
 {% endif %}
@@ -53,31 +55,38 @@
     </div>
     <div class="spotify-actions">
       <button id="spotify-playback" type="button" data-initial-focus>Play</button>
-      <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset) }}" data-tv-back>Browse</a>
+      <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, _anchor=song_anchor) }}" data-tv-back>Browse</a>
     </div>
     <p id="spotify-status" role="status">Loading Spotify…</p>
   </section>
   {% elif list_title %}
   {% include 'spotify_tracklist.html' %}
-  {% if artist and not release and releases %}
+  {% if artist and not release and (releases or track_offset) %}
   <section class="tv-shelf" data-shelf>
     <h2>Discography</h2>
     <div class="rail" data-rail aria-label="Discography">
       {% for title, identity, artwork in releases %}
       {{ card('release', title, identity, artwork) }}
       {% endfor %}
+      {% if track_offset %}
+      <a class="button secondary spotify-release-page" data-card data-media-id="earlier-releases" href="{{ url_for('spotify', category=category, artist=artist, offset=[0, track_offset - release_page_size]|max or none) }}">Earlier releases</a>
+      {% endif %}
+      {% if more_releases %}
+      <a class="button secondary spotify-release-page" data-card data-media-id="more-releases" href="{{ url_for('spotify', category=category, artist=artist, offset=(track_offset or 0) + release_page_size) }}">More releases</a>
+      {% endif %}
     </div>
   </section>
   {% endif %}
-  {% if artist and not release and (track_offset or more_releases) %}
-  <nav class="spotify-list-actions spotify-list-pages spotify-tracklist" aria-label="Discography pages">
-    {% if track_offset %}
-    <a class="button secondary" href="{{ url_for('spotify', category=category, artist=artist, offset=[0, track_offset - release_page_size]|max or none) }}"{% if not more_releases %} data-after-rails{% endif %}>Earlier releases</a>
-    {% endif %}
-    {% if more_releases %}
-    <a class="button secondary" href="{{ url_for('spotify', category=category, artist=artist, offset=(track_offset or 0) + release_page_size) }}" data-after-rails>More releases</a>
-    {% endif %}
-  </nav>
+  {% if artist and not release and releases %}
+  {% from "spotify_track_rows.html" import track_headings with context %}
+  <section class="spotify-tracklist" aria-labelledby="spotify-songs-title">
+    <h2 id="spotify-songs-title">Songs</h2>
+    {{ track_headings() }}
+    <div id="spotify-artist-songs" data-rail data-vertical-rail aria-label="Songs"></div>
+    <p id="spotify-songs-status" class="spotify-list-notice" role="status" hidden></p>
+    <button id="spotify-songs-next" type="button" class="button secondary" data-after-rails
+            data-song-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset) }}">Load more songs</button>
+  </section>
   {% endif %}
   {% else %}
   {% if spotify_browse_notice %}

@@ -146,6 +146,7 @@ class SpotifyAccounts:
         self.cached_playlist = lru_cache(maxsize=32)(self._playlist)
         self.cached_artist = lru_cache(maxsize=32)(self._artist)
         self.cached_release = lru_cache(maxsize=32)(self._release)
+        self.cached_artist_songs = lru_cache(maxsize=32)(self._artist_songs)
 
     def create(self, browser):
         now = int(time.time())
@@ -218,6 +219,7 @@ class SpotifyAccounts:
         self.cached_playlist.cache_clear()
         self.cached_artist.cache_clear()
         self.cached_release.cache_clear()
+        self.cached_artist_songs.cache_clear()
 
     def home(self, browser):
         return self.cached_home(browser, int(time.monotonic() // 90))
@@ -233,6 +235,9 @@ class SpotifyAccounts:
 
     def release_tracks(self, browser, identity):
         return self.cached_release(browser, identity, int(time.monotonic() // 90))
+
+    def artist_songs(self, browser, identity, offset):
+        return self.cached_artist_songs(browser, identity, offset, int(time.monotonic() // 90))
 
     def discover_weekly(self, browser):
         return self._authorized(browser, _find_discover_weekly)
@@ -282,6 +287,9 @@ class SpotifyAccounts:
 
     def _release(self, browser, identity, _cache_window):
         return self._authorized(browser, _release_page, identity)
+
+    def _artist_songs(self, browser, identity, offset, _cache_window):
+        return self._authorized(browser, _artist_songs_page, identity, offset)
 
 
 @dataclass(frozen=True)
@@ -361,17 +369,22 @@ def _playlist_page(token, identity, offset):
     return title, artwork, tracks, more, True
 
 
+def _artist_releases(token, identity, offset, limit):
+    releases = _spotify_json("api.spotify.com", f"/v1/artists/{identity}/albums?" + urlencode({
+        "limit": limit, "offset": offset, "include_groups": "album,single,compilation",
+    }), token=token)
+    albums = releases.get("items")
+    if not isinstance(albums, list):
+        raise SpotifyAuthError()
+    return _personal_cards(albums, "album"), bool(albums and releases.get("next"))
+
+
 def _artist_page(token, identity, offset):
     profile = _spotify_json("api.spotify.com", f"/v1/artists/{identity}", token=token)
     title = _name(profile.get("name"))
     if not title:
         raise SpotifyAuthError()
-    releases = _spotify_json("api.spotify.com", f"/v1/artists/{identity}/albums?" + urlencode({
-        "limit": RELEASE_PAGE_SIZE, "offset": offset, "include_groups": "album,single,compilation",
-    }), token=token)
-    albums = releases.get("items")
-    if not isinstance(albums, list):
-        raise SpotifyAuthError()
+    albums, more = _artist_releases(token, identity, offset, RELEASE_PAGE_SIZE)
     tracks = ()
     if not offset:
         # Spotify's artist top-tracks endpoint is unavailable to Development Mode apps.
@@ -387,7 +400,7 @@ def _artist_page(token, identity, offset):
             if isinstance(items, list):
                 matches = (track for track in items if identity in _artist_ids(track))
                 tracks = _track_rows([{"item": track} for track in matches], 0)
-    return title, _artwork_url(profile.get("images")), tracks, _personal_cards(albums, "album"), bool(releases.get("next"))
+    return title, _artwork_url(profile.get("images")), tracks, albums, more
 
 
 def _artist_ids(track):
@@ -395,7 +408,21 @@ def _artist_ids(track):
     return (artist.get("id") for artist in artists if isinstance(artist, dict)) if isinstance(artists, list) else ()
 
 
-def _release_page(token, identity):
+def _artist_songs_page(token, identity, offset):
+    albums, more = _artist_releases(token, identity, offset, 1)
+    if not albums:
+        return (), more
+    _, release, _ = albums[0]
+    try:
+        _, _, tracks = _release_page(token, release, artist=identity)
+    except SpotifyAuthError as error:
+        if error.status != 404:
+            raise
+        tracks = ()
+    return tracks, more
+
+
+def _release_page(token, identity, *, artist=None):
     path = f"/v1/albums/{identity}"
     album = _spotify_json("api.spotify.com", path, token=token)
     title = _name(album.get("name"))
@@ -409,7 +436,8 @@ def _release_page(token, identity):
         if not isinstance(page.get("items"), list):
             raise SpotifyAuthError()
         tracks.extend(page["items"])
-    items = [{"item": {**track, "album": album}} for track in tracks if isinstance(track, dict)]
+    items = [{"item": {**track, "album": album}} for track in tracks
+             if isinstance(track, dict) and (artist is None or artist in _artist_ids(track))]
     return title, _artwork_url(album.get("images")), _track_rows(items, 0)
 
 def _personal_shelves(token):

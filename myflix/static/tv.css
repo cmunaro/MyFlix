@@ -250,6 +250,8 @@
 .spotify-link-form label { font-size: 22px; margin-bottom: 10px; }
 .spotify-card { flex-basis: calc(15% - 18px); padding: 6px; border-radius: 8px; }
 .spotify-card:focus { background: #2b3c34; }
+.spotify-release-page { flex: 0 0 auto; align-self: center; }
+#spotify-songs-next[hidden] { display: none; }
 .spotify-card .tile-picture { height: 0; padding: 0 0 100%; border-radius: 6px; background: #29312d; }
 .spotify-card .tile-picture::after { display: none; }
 .spotify-card .tile-picture img { position: absolute; top: 0; left: 0; }

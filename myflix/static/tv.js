@@ -212,7 +212,10 @@
       var index = cards.indexOf(active);
       if (rail.hasAttribute('data-vertical-rail')) {
         if (code === 38) {
-          focus(cards[index - 1] || document.querySelector('[data-initial-focus]') || document.querySelector('[data-tv-back]'));
+          var previousRail = rails[rails.indexOf(rail) - 1];
+          var previousCard = previousRail && previousRail.querySelectorAll('[data-card]')[Number(previousRail.getAttribute('data-selected'))];
+          focus(cards[index - 1] || previousCard || document.querySelector('[data-initial-focus]') ||
+            document.querySelector('[data-tv-back]'));
         } else if (code === 40) {
           var followingRail = rails[rails.indexOf(rail) + 1];
           focus(cards[index + 1] || (followingRail && followingRail.querySelector('[data-card]')) ||
@@ -225,7 +228,9 @@
         if (nextRail) {
           var nextCards = nextRail.querySelectorAll('[data-card]');
           var saved = nextRail.getAttribute('data-selected');
-          focus(nextCards[Math.min(saved === null ? index : Number(saved), nextCards.length - 1)]);
+          var start = nextRail.hasAttribute('data-vertical-rail') ? 0 : index;
+          focus(nextCards[Math.min(saved === null ? start : Number(saved), nextCards.length - 1)] ||
+            document.querySelector('[data-after-rails]'));
         } else if (code === 38) {
           focus(document.querySelector('[data-initial-focus]') || document.querySelector('.tv-header a'));
           window.scrollTo(0, 0);

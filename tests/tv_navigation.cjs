@@ -30,16 +30,16 @@ function screen(storage = {}, height = 900, options = {}) {
   const header = element();
   const afterRails = options.afterRails ? element() : null;
   const location = {pathname: options.pathname || '/', search: options.search || ''};
-  const rails = (options.singleRail ? [0] : [0, 1]).map((row) => {
+  const rails = (options.singleRail ? [0] : options.artistSongs ? [0, 1, 2] : [0, 1]).map((row) => {
     const rail = element({'aria-label': row === 0 ? 'Continue watching' : 'Season 1'}); rail.offsetLeft = 0; rail.clientWidth = 600; rail.scrollLeft = 0;
-    if (options.vertical && row === 0) rail.setAttribute('data-vertical-rail', '');
+    if ((options.vertical && row === 0) || row === 2) rail.setAttribute('data-vertical-rail', '');
     rail.scrollWidth = row === 0 ? 2400 : 1200;
     rail.parentNode = {buttons: [], appendChild(el) { this.buttons.push(el); },
       getBoundingClientRect: () => ({top: 650 + row * 350 - window.pageYOffset, height: 310})};
     if (options.smooth) {
       rail.scrollTo = function (request) { this.lastRequest = request; };
     }
-    rail.cards = Array.from({length: row === 0 ? 8 : 4}, (_, col) => {
+    rail.cards = Array.from({length: row === 0 ? 8 : options.emptySongs && row === 2 ? 0 : 4}, (_, col) => {
       const card = element({'data-card': '', 'data-media-id': row * 10 + col});
       card.offsetLeft = col * 300 + 24; card.parentNode = rail;
       return card;
@@ -125,6 +125,16 @@ artist.key(40);
 assert.equal(artist.document.activeElement, artist.rails[1].cards[0], 'Down from the final popular song enters discography');
 artist.key(38);
 assert.equal(artist.document.activeElement, lastSong, 'Up from discography returns to the last focused song');
+const songs = screen({}, 900, {artistSongs: true, vertical: true, afterRails: true});
+songs.rails[1].cards[2].focus();
+songs.key(40);
+assert.equal(songs.document.activeElement, songs.rails[2].cards[0], 'Down from Discography enters the first song');
+songs.key(38);
+assert.equal(songs.document.activeElement, songs.rails[1].cards[2], 'Up from the first song returns to the selected release');
+const loadingSongs = screen({}, 900, {artistSongs: true, vertical: true, emptySongs: true, afterRails: true});
+loadingSongs.rails[1].cards[0].focus();
+loadingSongs.key(40);
+assert.equal(loadingSongs.document.activeElement, loadingSongs.afterRails, 'Down requests songs when their rail is empty');
 const discovery = screen();
 discovery.rails[0].cards[0].setAttribute('data-discovery', '');
 discovery.rails[0].cards[0].setAttribute('data-media-id', 'discover-tv-7');

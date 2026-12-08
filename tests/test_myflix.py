@@ -240,8 +240,11 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b"Other artist", page.data)
         self.assertNotIn(b"Date added", page.data)
         self.assertNotIn(b"Next release", page.data)
-        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10" data-after-rails>More releases'.encode(), page.data)
+        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10">More releases'.encode(), page.data)
         self.assertIn(f'href="/spotify?artist={ben_harper}&amp;release={album_id}"'.encode(), page.data)
+        song_feed = f"/spotify/artist/{ben_harper}/songs"
+        self.assertIn(f'data-song-page="{song_feed}"'.encode(), page.data)
+        self.assertLess(page.data.index(b'aria-label="Discography"'), page.data.index(b'id="spotify-artist-songs"'))
         release_path, release_query = upstream.call_args_list[1].args[1].split("?", 1)
         self.assertEqual(release_path, f"/v1/artists/{ben_harper}/albums")
         self.assertEqual(parse_qs(release_query)["limit"], ["10"])
@@ -264,6 +267,23 @@ class MyFlixTest(unittest.TestCase):
             "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
         })
         self.assertIn(f'href="/spotify?artist={ben_harper}&amp;release={album_id}&amp;offset=10" data-tv-back'.encode(), player.data)
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                releases, {**album, "tracks": {**first_tracks, "total": 3}}, final_tracks]) as upstream:
+            page = tv.get(song_feed)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(f'data-next-song-page="{song_feed}?song_offset=1"'.encode(), page.data)
+        self.assertIn(b'id="spotify-song-11dFghVXANMlKmJXsNCbNl"', page.data)
+        self.assertIn(b">Another artist song<", page.data)
+        self.assertNotIn(b"Other artist", page.data)
+        self.assertIn("limit=1&offset=0", upstream.call_args_list[0].args[1])
+        self.assertEqual(phone.get(song_feed).status_code, 401)
+        player = tv.get("/spotify", query_string={
+            "artist": ben_harper, "song_offset": 1, "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
+        })
+        self.assertIn(
+            f'href="/spotify?artist={ben_harper}&amp;song_offset=1#spotify-song-11dFghVXANMlKmJXsNCbNl" data-tv-back'.encode(),
+            player.data,
+        )
         player = tv.get("/spotify", query_string={"artist": ben_harper, "play": 1, "link": artist_link})
         self.assertIn(f'data-src="https://open.spotify.com/embed/artist/{ben_harper}?'.encode(), player.data)
         self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
