@@ -804,6 +804,10 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn('aria-label="Browse"', home)
         self.assertNotIn("Recently added", home)
         self.assertEqual(home.count(f'href="/series/{first}" data-card'), 1)
+        self.assertIn(f'class="button play" data-initial-focus href="/watch/{first}">▶ &nbsp;Resume', home)
+        self.assertIn(f'class="button secondary" href="/series/{first}">ⓘ &nbsp; Episodes', home)
+        self.assertIn(f'href="/watch/{first}" data-card', home)
+        self.assertIn('aria-label="Season 1"', self.client.get(f"/series/{first}").data.decode())
         search = self.client.get("/?q=Show").data.decode()
         self.assertEqual(re.findall(r'<section class="tv-shelf" data-shelf>\s*<h2>(.*?)</h2>', search), ["Continue watching", "Series"])
 

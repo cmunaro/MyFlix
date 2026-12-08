@@ -604,9 +604,7 @@ def create_app(config=None):
                 continue
             if row["series"]:
                 continuing_series.add(row["series"])
-            continuing.append(row.copy())
-        for item in continuing:
-            item["href"] = url_for("watch", media_id=item["id"])
+            continuing.append(row)
         shows = {}
         for row in rows:
             if row["series"]:
@@ -616,7 +614,9 @@ def create_app(config=None):
         titles = films + list(shows.values())
         shelves = []
         if continuing:
-            shelves.append(("Continue watching", continuing))
+            shelves.append(("Continue watching", [
+                dict(item, href=url_for("watch", media_id=item["id"])) for item in continuing
+            ]))
         not_watched = [title for title in titles
                        if not title["watched"] and title["series"] not in continuing_series]
         if not_watched and view != "continue":
