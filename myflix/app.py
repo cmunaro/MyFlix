@@ -11,6 +11,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
@@ -31,8 +32,18 @@ from .spotify import (
 from .vibravid import VibraVid, VibraVidError
 
 
+class MyFlixSessionInterface(SecureCookieSessionInterface):
+    def get_cookie_name(self, app):
+        name = super().get_cookie_name(app)
+        return f"{name}_https" if request.is_secure else name
+
+    def get_cookie_secure(self, app):
+        return request.is_secure or super().get_cookie_secure(app)
+
+
 def create_app(config=None):
     app = Flask(__name__)
+    app.session_interface = MyFlixSessionInterface()
     data = Path(os.environ.get("MYFLIX_DATA", "data")).resolve()
     app.config.update(DATABASE=str(data / "myflix.sqlite3"),
                       VIBRAVID_ADDRESS="http://127.0.0.1:0",
@@ -62,7 +73,6 @@ def create_app(config=None):
     except ValueError:
         app.logger.warning("Invalid SPOTIFY_REDIRECT_URI. Spotify sign-in is unavailable.")
         spotify_oauth = None
-    spotify_profile_cookie = "myflix_spotify_profile"
     spotify_pairs = SpotifyAccounts(database, spotify_oauth)
     spotify_qrencode = shutil.which("qrencode")
     if spotify_oauth:
@@ -123,7 +133,17 @@ def create_app(config=None):
             # YouTube embeds require an origin referrer, including on a LAN origin.
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         elif request.endpoint == "spotify":
-            response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://*.scdn.co https://*.spotifycdn.com; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
+            if spotify_playback_origin():
+                response.headers["Content-Security-Policy"] = (
+                    "default-src 'self'; style-src 'self'; script-src 'self' https://sdk.scdn.co; "
+                    "img-src 'self' https://*.scdn.co https://*.spotifycdn.com; "
+                    "frame-src https://open.spotify.com https://sdk.scdn.co; "
+                    "connect-src 'self' https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; "
+                    "media-src blob: https://*.scdn.co https://*.spotifycdn.com https://*.spotify.com; "
+                    "frame-ancestors 'none'; form-action 'self'"
+                )
+            else:
+                response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://*.scdn.co https://*.spotifycdn.com; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
         elif request.endpoint == "spotify_callback":
             response.headers["Referrer-Policy"] = "no-referrer"
         if not request.path.startswith(("/static/", "/media/")):
@@ -213,8 +233,11 @@ def create_app(config=None):
             clear_notices(db, settings(db)["videos_path"])
         return jsonify(ok=True)
 
+    def spotify_profile_cookie():
+        return "myflix_spotify_profile_https" if request.is_secure else "myflix_spotify_profile"
+
     def spotify_identity():
-        cookie = request.cookies.get(spotify_profile_cookie)
+        cookie = request.cookies.get(spotify_profile_cookie())
         if spotify_oauth and cookie:
             try:
                 profile = spotify_profile_signer.loads(cookie, max_age=SPOTIFY_SESSION_LIFETIME)
@@ -229,6 +252,21 @@ def create_app(config=None):
                 pass
         return None, None
 
+    def spotify_playback_origin():
+        return bool(spotify_oauth and request.is_secure and request.host_url.rstrip("/") == spotify_oauth.origin)
+
+    @app.post("/spotify/player/token")
+    def spotify_playback_token():
+        if not spotify_playback_origin():
+            abort(403)
+        _, grant = spotify_identity()
+        if not grant:
+            abort(401)
+        try:
+            return jsonify(access_token=spotify_pairs.playback_token(grant))
+        except SpotifyAuthError as error:
+            abort(error.status if error.status in (401, 403) else 502)
+
     @app.get("/spotify/account")
     def spotify_account():
         name, grant = spotify_identity()
@@ -240,12 +278,18 @@ def create_app(config=None):
         elif not spotify_qrencode:
             notice = "Install qrencode on the MyFlix server to enable TV sign-in."
         elif not grant or reconnect:
+            full_playback = spotify_playback_origin()
             if grant and session.get("spotify_pair") == grant:
                 clear_spotify_pair()
             if name:
-                notice = "Scan again to share your Spotify playlists, Liked Songs, and recent listening with this TV."
+                notice = ("Scan again to enable Spotify Premium playback on this browser." if full_playback else
+                          "Scan again to share your Spotify playlists, Liked Songs, and recent listening with this TV.")
             browser = session.setdefault("spotify_pair", secrets.token_urlsafe(32))
-            spotify_pairs.create(browser)
+            pair = spotify_pairs.for_browser(browser)
+            if pair and bool(pair["full_playback"]) != full_playback:
+                clear_spotify_pair()
+                browser = session.setdefault("spotify_pair", secrets.token_urlsafe(32))
+            spotify_pairs.create(browser, full_playback)
             pair = spotify_pairs.for_browser(browser)
             status = pair["status"] if pair else "expired"
         return render_template("spotify_account.html", spotify_profile=name, notice=notice,
@@ -258,7 +302,9 @@ def create_app(config=None):
         pair = spotify_pairs.for_browser(session.get("spotify_pair"))
         if not pair or pair["status"] != "waiting":
             abort(404)
-        target = spotify_oauth.authorization_url(pair["state"], pair["verifier"])
+        if pair["full_playback"] and not spotify_playback_origin():
+            abort(403)
+        target = spotify_oauth.authorization_url(pair["state"], pair["verifier"], pair["full_playback"])
         try:
             qr = subprocess.run([spotify_qrencode, "--level=M", "--size=6", "--output=-"],
                                 input=target.encode(), capture_output=True, check=True, timeout=3).stdout
@@ -284,6 +330,8 @@ def create_app(config=None):
             abort(404)
         browser = session.get("spotify_pair")
         pair = spotify_pairs.for_browser(browser)
+        if pair and pair["full_playback"] and not spotify_playback_origin():
+            abort(403)
         status = pair["status"] if pair else "expired"
         if status == "ready" and not spotify_pairs.claim(browser):
             status = "expired"
@@ -292,7 +340,7 @@ def create_app(config=None):
             _, previous_grant = spotify_identity()
             if previous_grant and previous_grant != browser:
                 spotify_pairs.disconnect(previous_grant)
-            response.set_cookie(spotify_profile_cookie, spotify_profile_signer.dumps({"grant": browser}),
+            response.set_cookie(spotify_profile_cookie(), spotify_profile_signer.dumps({"grant": browser}),
                                 max_age=SPOTIFY_SESSION_LIFETIME, secure=request.is_secure,
                                 httponly=True, samesite="Strict", path="/spotify")
         return response
@@ -313,15 +361,15 @@ def create_app(config=None):
             abort(400, "Spotify returned to the wrong MyFlix address.")
         state = request.args.get("state", "")
         code = request.args.get("code", "")
-        verifier = spotify_pairs.begin(state) if re.fullmatch(r"[a-zA-Z0-9_-]{43}", state) else None
-        if not verifier:
+        pair = spotify_pairs.begin(state) if re.fullmatch(r"[a-zA-Z0-9_-]{43}", state) else None
+        if not pair:
             return "This Spotify QR code has expired or was already used. Return to your TV.", 400
         profile = ""
         tokens = None
         status = "cancelled" if request.args.get("error") == "access_denied" else "failed"
         if code and not request.args.get("error"):
             try:
-                profile, tokens = spotify_oauth.authorize(code, verifier)
+                profile, tokens = spotify_oauth.authorize(code, pair["verifier"], pair["full_playback"])
                 status = "ready"
             except SpotifyAuthError:
                 pass
@@ -338,7 +386,7 @@ def create_app(config=None):
             spotify_pairs.disconnect(grant)
         clear_spotify_pair()
         response = redirect(url_for("spotify"), code=303)
-        response.delete_cookie(spotify_profile_cookie, secure=request.is_secure, httponly=True,
+        response.delete_cookie(spotify_profile_cookie(), secure=request.is_secure, httponly=True,
                                samesite="Strict", path="/spotify")
         return response
 
@@ -408,6 +456,7 @@ def create_app(config=None):
             else:
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
         name, grant = spotify_identity()
+        full_playback = spotify_playback_origin() and grant and spotify_pairs.full_playback(grant)
         personal_shelves = ()
         discover, suggestions = None, ()
         browse_notice = ""
@@ -495,6 +544,8 @@ def create_app(config=None):
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
             player_details_url=player_details_url,
+            full_playback=full_playback,
+            spotify_https_origin=spotify_oauth.origin if spotify_oauth and not spotify_playback_origin() else "",
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,

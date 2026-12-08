@@ -13,6 +13,7 @@
   var artist = document.getElementById('spotify-now-artist');
   var artwork = document.getElementById('spotify-now-artwork');
   var openTrack = document.getElementById('spotify-open-track');
+  var playbackMode = document.getElementById('spotify-playback-mode');
   var ready = false;
   var playing = false;
   var buffering = false;
@@ -24,11 +25,21 @@
   var loadTimer;
   var selected;
   var playOnReady = false;
+  var full;
+  var fullStarted = false;
+  var loadingSelection = 0;
+  var tokenUrl = bar.getAttribute('data-streaming-token');
+  var fullError = '';
 
   function send(command, seconds) {
     var message = {command: command};
     if (typeof seconds === 'number') { message.timestamp = seconds; }
     iframe.contentWindow.postMessage(message, origin);
+  }
+
+  function spotifyUri(embed) {
+    var match = /^https:\/\/open\.spotify\.com\/embed\/(track|album|artist|playlist)\/([a-zA-Z0-9]{22})/.exec(embed);
+    return 'spotify:' + match[1] + ':' + match[2];
   }
 
   function timeLabel(milliseconds) {
@@ -63,7 +74,7 @@
     updateProgress();
     if (playing && !buffering) {
       window.clearTimeout(playTimer);
-      status.textContent = '';
+      status.textContent = fullError;
     }
   }
 
@@ -91,6 +102,15 @@
   });
 
   function playback(shouldPlay) {
+    if (full && selected) {
+      if (!shouldPlay) { full.pause(); }
+      else if (fullStarted) { full.resume(); }
+      else {
+        fullStarted = true;
+        full.play(spotifyUri(selected));
+      }
+      return;
+    }
     if (!ready) { return; }
     window.clearTimeout(playTimer);
     if (shouldPlay) {
@@ -113,11 +133,12 @@
   });
   range.addEventListener('change', function () {
     scrubbing = false;
-    if (!ready || !duration) { return; }
+    if ((!ready && !full) || !duration) { return; }
     var seconds = Number(range.value);
     position = seconds * 1000;
     updatedAt = Date.now();
-    send('seek', seconds);
+    if (full) { full.seek(position); }
+    else { send('seek', seconds); }
     updateProgress();
   });
   range.addEventListener('blur', function () { scrubbing = false; });
@@ -135,12 +156,36 @@
     if (!event.repeat) { playback(code === 415 || (code === 179 && !playing)); }
   });
 
+  function loadPreview(embed) {
+    status.textContent = fullError || 'Loading preview…';
+    loadTimer = window.setTimeout(function () { playerUnavailable('Spotify did not load.'); }, 20000);
+    // A replacement context keeps delayed events from an old song out of the player.
+    var frame = iframe.cloneNode(false);
+    frame.src = embed;
+    iframe.parentNode.replaceChild(frame, iframe);
+    iframe = frame;
+  }
+
+  function showTrack(name, artists, image) {
+    if (name) { title.textContent = name; }
+    if (artists) {
+      artist.textContent = artists;
+      artist.hidden = false;
+    }
+    if (image && artwork.getAttribute('src') !== image) {
+      artwork.onload = function () { artwork.hidden = false; };
+      artwork.src = image;
+    }
+  }
+
   function start(embed, detailsUrl, label, play) {
     if (embed === selected) {
       if (!playing && play) { playback(true); }
       return;
     }
     selected = embed;
+    var selection = ++loadingSelection;
+    fullStarted = false;
     ready = false;
     playOnReady = play;
     scrubbing = false;
@@ -155,33 +200,23 @@
     artist.hidden = true;
     artwork.hidden = true;
     artwork.removeAttribute('src');
-    status.textContent = 'Loading preview…';
+    status.textContent = '';
     bar.hidden = false;
     document.body.classList.add('spotify-playing');
     window.clearTimeout(playTimer);
     window.clearTimeout(loadTimer);
-    loadTimer = window.setTimeout(function () { playerUnavailable('Spotify did not load.'); }, 20000);
-
-    // A replacement browsing context keeps delayed events from an old song out of the player.
-    var frame = iframe.cloneNode(false);
-    frame.src = embed;
-    iframe.parentNode.replaceChild(frame, iframe);
-    iframe = frame;
+    if (full) {
+      if (play) { playback(true); }
+    } else {
+      loadPreview(embed);
+    }
 
     var details = new XMLHttpRequest();
     details.open('GET', detailsUrl);
     details.onload = function () {
-      if (details.status !== 200 || iframe !== frame) { return; }
+      if (details.status !== 200 || loadingSelection !== selection || (full && playing)) { return; }
       var metadata = JSON.parse(details.responseText);
-      if (metadata.title) { title.textContent = metadata.title; }
-      if (metadata.artists) {
-        artist.textContent = metadata.artists;
-        artist.hidden = false;
-      }
-      if (metadata.artwork) {
-        artwork.onload = function () { artwork.hidden = false; };
-        artwork.src = metadata.artwork;
-      }
+      showTrack(metadata.title, metadata.artists, metadata.artwork);
     };
     details.send();
   }
@@ -198,6 +233,34 @@
   });
 
   window.setInterval(updateProgress, 500);
+  if (tokenUrl && window.MyFlixSpotifyFull) {
+    full = window.MyFlixSpotifyFull(tokenUrl, function (state) {
+      if (!selected || !fullStarted) { return; }
+      var track = state.track_window && state.track_window.current_track;
+      var uri = spotifyUri(selected);
+      if (track) {
+        if (uri.indexOf('spotify:track:') === 0 && track.uri !== uri) { return; }
+        if (!state.paused) {
+          var names = track.artists || [];
+          var images = track.album && track.album.images || [];
+          showTrack(track.name, names.map(function (item) { return item.name; }).join(', '),
+            images.length ? images[0].url : '');
+          if (track.id) { openTrack.href = 'https://open.spotify.com/track/' + track.id; }
+        }
+      }
+      updatePlayback({isPaused: state.paused, position: state.position, duration: state.duration});
+    }, playerUnavailable, function (message) {
+      full = null;
+      fullError = message;
+      playbackMode.textContent = 'Spotify preview';
+      if (selected) {
+        playOnReady = false;
+        loadPreview(selected);
+      }
+    });
+    if (full) { playbackMode.textContent = 'Spotify Premium'; }
+    else { fullError = 'Protected audio is unavailable in this browser.'; }
+  }
   var initial = bar.getAttribute('data-start-embed');
   if (initial) {
     start(initial, bar.getAttribute('data-start-details'), '', false);

@@ -147,6 +147,9 @@ def initialize(path):
             CREATE INDEX IF NOT EXISTS download_retries_pending ON download_retries(root,state,id);
         """)
         db.execute("BEGIN IMMEDIATE")
+        for table in ("spotify_pairings", "spotify_grants"):
+            if not any(row["name"] == "full_playback" for row in db.execute(f"PRAGMA table_info({table})")):
+                db.execute(f"ALTER TABLE {table} ADD COLUMN full_playback INTEGER NOT NULL DEFAULT 0")
         if any(row["name"] == "media_id" for row in db.execute("PRAGMA table_info(credits)")):
             # Credits belong to file bytes, including completed files that the
             # catalog has not scanned yet. Retain derived results on upgrade.

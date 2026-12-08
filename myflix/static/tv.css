@@ -269,7 +269,7 @@
 .spotify-play-toggle { flex: 0 0 44px; height: 44px; padding: 0; border-radius: 50%; background: #b2ebce; color: #12211b; font-size: 18px; }
 .spotify-player-feedback { flex: 0 0 16%; }
 #spotify-status { display: block; color: var(--muted); }
-#spotify-open-track { display: block; text-decoration: underline; }
+#spotify-open-track, .spotify-full-link { display: block; text-decoration: underline; }
 #spotify-embed { position: absolute; width: 456px; height: 152px; clip: rect(0, 0, 0, 0); border: 0; pointer-events: none; }
 @media (max-width: 650px) {
   #spotify-bottom-player { flex-wrap: wrap; gap: 8px; padding: 8px 4%; }

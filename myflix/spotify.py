@@ -25,6 +25,7 @@ class SpotifyAuthError(Exception):
 
 SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-collaborative",
                   "user-read-recently-played", "user-library-read")
+SPOTIFY_PLAYBACK_SCOPES = ("streaming", "user-read-email", "user-modify-playback-state")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
 # Spotify Development Mode limits artist release requests to ten items.
@@ -71,17 +72,18 @@ class SpotifyOAuth:
     def origin(self):
         return f"{self.callback.scheme}://{self.callback.netloc}"
 
-    def authorization_url(self, state, verifier):
+    def authorization_url(self, state, verifier, full_playback=False):
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        scopes = SPOTIFY_SCOPES + SPOTIFY_PLAYBACK_SCOPES if full_playback else SPOTIFY_SCOPES
         params = urlencode({
-            "response_type": "code", "client_id": self.client_id, "scope": " ".join(SPOTIFY_SCOPES),
+            "response_type": "code", "client_id": self.client_id, "scope": " ".join(scopes),
             "show_dialog": "true",
             "redirect_uri": self.callback.geturl(), "state": state,
             "code_challenge_method": "S256", "code_challenge": challenge,
         })
         return f"https://accounts.spotify.com/authorize?{params}"
 
-    def authorize(self, code, verifier):
+    def authorize(self, code, verifier, full_playback=False):
         response = _spotify_json(
             "accounts.spotify.com", "/api/token",
             form={
@@ -90,7 +92,8 @@ class SpotifyOAuth:
             },
         )
         scopes = response.get("scope")
-        if scopes is not None and (not isinstance(scopes, str) or not set(SPOTIFY_SCOPES).issubset(scopes.split())):
+        requested = SPOTIFY_SCOPES + SPOTIFY_PLAYBACK_SCOPES if full_playback else SPOTIFY_SCOPES
+        if scopes is not None and (not isinstance(scopes, str) or not set(requested).issubset(scopes.split())):
             raise SpotifyAuthError(403)
         tokens = SpotifyTokens.from_response(response)
         profile = _spotify_json("api.spotify.com", "/v1/me", token=tokens.access)
@@ -149,20 +152,20 @@ class SpotifyAccounts:
         self.cached_artist_songs = lru_cache(maxsize=32)(self._artist_songs)
         self.cached_player_details = lru_cache(maxsize=96)(self._player_details)
 
-    def create(self, browser):
+    def create(self, browser, full_playback=False):
         now = int(time.time())
         with connect(self.database) as db:
             db.execute("DELETE FROM spotify_pairings WHERE expires <= ?", (now,))
             db.execute("DELETE FROM spotify_grants WHERE expires <= ?", (now,))
             db.execute(
-                "INSERT OR IGNORE INTO spotify_pairings(state,browser,verifier,expires) VALUES (?,?,?,?)",
-                (secrets.token_urlsafe(32), browser, secrets.token_urlsafe(48), now + 600),
+                "INSERT OR IGNORE INTO spotify_pairings(state,browser,verifier,expires,full_playback) VALUES (?,?,?,?,?)",
+                (secrets.token_urlsafe(32), browser, secrets.token_urlsafe(48), now + 600, full_playback),
             )
 
     def for_browser(self, browser):
         with connect(self.database) as db:
             return db.execute(
-                "SELECT state,verifier,status FROM spotify_pairings WHERE browser=? AND expires>?",
+                "SELECT state,verifier,status,full_playback FROM spotify_pairings WHERE browser=? AND expires>?",
                 (browser, int(time.time())),
             ).fetchone()
 
@@ -170,26 +173,26 @@ class SpotifyAccounts:
         with connect(self.database) as db:
             db.execute("BEGIN IMMEDIATE")
             pair = db.execute(
-                "SELECT verifier FROM spotify_pairings WHERE state=? AND status='waiting' AND expires>?",
+                "SELECT verifier,full_playback FROM spotify_pairings WHERE state=? AND status='waiting' AND expires>?",
                 (state, int(time.time())),
             ).fetchone()
             if pair:
                 db.execute("UPDATE spotify_pairings SET status='checking',verifier='' WHERE state=?", (state,))
-                return pair["verifier"]
+                return pair
         return None
 
     def finish(self, state, status, profile="", tokens=None):
         with connect(self.database) as db:
             pair = db.execute(
                 """UPDATE spotify_pairings SET status=?
-                   WHERE state=? AND status='checking' AND expires>? RETURNING browser,expires""",
+                   WHERE state=? AND status='checking' AND expires>? RETURNING browser,expires,full_playback""",
                 (status, state, int(time.time())),
             ).fetchone()
             if pair and tokens:
                 db.execute(
-                    """INSERT INTO spotify_grants(browser,profile,access_token,refresh_token,token_expires,expires)
-                       VALUES (?,?,?,?,?,?)""",
-                    (pair["browser"], profile, tokens.access, tokens.refresh, tokens.expires, pair["expires"]),
+                    """INSERT INTO spotify_grants(browser,profile,access_token,refresh_token,token_expires,expires,full_playback)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (pair["browser"], profile, tokens.access, tokens.refresh, tokens.expires, pair["expires"], pair["full_playback"]),
                 )
             return bool(pair)
 
@@ -207,6 +210,18 @@ class SpotifyAccounts:
             profile = db.execute("SELECT profile FROM spotify_grants WHERE browser=? AND expires>?",
                                  (browser, int(time.time()))).fetchone()
         return profile["profile"] if profile else None
+
+    def full_playback(self, browser):
+        with connect(self.database) as db:
+            return bool(db.execute(
+                "SELECT 1 FROM spotify_grants WHERE browser=? AND full_playback=1 AND expires>?",
+                (browser, int(time.time())),
+            ).fetchone())
+
+    def playback_token(self, browser):
+        if not self.full_playback(browser):
+            raise SpotifyAuthError(403)
+        return self._access_token(browser)
 
     def remove(self, browser):
         with connect(self.database) as db:

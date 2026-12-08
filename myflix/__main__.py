@@ -51,7 +51,8 @@ def main():
 
         threading.Thread(target=monitor, name="engine-monitor", daemon=True).start()
         serve(app, host=os.environ.get("MYFLIX_HOST", "0.0.0.0"),
-              port=int(os.environ.get("MYFLIX_PORT", "8090")), threads=4)
+              port=int(os.environ.get("MYFLIX_PORT", "8090")), threads=4,
+              trusted_proxy="127.0.0.1", trusted_proxy_headers={"forwarded"})
         if engine.process.poll() is not None:
             raise RuntimeError("Bundled download engine exited")
     except KeyboardInterrupt:

@@ -299,6 +299,47 @@ class MyFlixTest(unittest.TestCase):
         with connect(self.database) as db:
             self.assertIsNone(db.execute("SELECT browser FROM spotify_grants").fetchone())
 
+    def test_spotify_secure_pairing_grants_browser_playback_token(self):
+        origin = "https://192.168.1.38:8443"
+        with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"):
+            app = create_app({
+                "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
+                "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
+            })
+        tv, phone = app.test_client(), app.test_client()
+        start = tv.get("/spotify/account?reconnect=1", base_url=origin)
+        self.assertIn(b'id="spotify-pair-qr"', start.data)
+        ssl_cookie = start.headers["Set-Cookie"]
+        self.assertIn("session_https=", ssl_cookie)
+        self.assertIn("Secure", ssl_cookie)
+        with tv.session_transaction(base_url=origin) as browser:
+            csrf = {"X-CSRF-Token": browser["csrf"]}
+        self.assertEqual(tv.post("/spotify/player/token", base_url=origin, headers=csrf).status_code, 401)
+        with patch("myflix.app.subprocess.run") as encode:
+            encode.return_value.stdout = b"test QR"
+            tv.get("/spotify/pair/qr", base_url=origin)
+        authorize = parse_qs(urlsplit(encode.call_args.kwargs["input"].decode()).query)
+        self.assertTrue({"streaming", "user-read-email", "user-modify-playback-state"}
+                        .issubset(authorize["scope"][0].split()))
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                {"access_token": "sdk-token", "refresh_token": "server-refresh", "expires_in": 3600,
+                 "scope": authorize["scope"][0]}, {"display_name": "Premium listener"}]):
+            self.assertEqual(phone.get("/spotify/callback", base_url=origin,
+                                       query_string={"code": "my-code", "state": authorize["state"][0]}).status_code, 200)
+        claim = tv.post("/spotify/pair/status", base_url=origin, headers=csrf)
+        self.assertEqual(claim.json["status"], "ready")
+        self.assertIn("myflix_spotify_profile_https=", claim.headers["Set-Cookie"])
+        self.assertIn("Secure", claim.headers["Set-Cookie"])
+        token = tv.post("/spotify/player/token", base_url=origin, headers=csrf)
+        self.assertEqual(token.json, {"access_token": "sdk-token"})
+        self.assertEqual(token.headers["Cache-Control"], "no-store")
+        self.assertEqual(tv.post("/spotify/player/token", base_url=origin).status_code, 403)
+        self.assertEqual(tv.post("/spotify/player/token", headers=csrf).status_code, 403)
+        with patch("myflix.spotify.SpotifyAccounts.home", return_value=((), None, (), False)):
+            player = tv.get("/spotify", base_url=origin)
+        self.assertIn(b'data-streaming-token="/spotify/player/token"', player.data)
+        self.assertIn("script-src 'self' https://sdk.scdn.co;", player.headers["Content-Security-Policy"])
+
     def test_spotify_profile_only_sign_in_offers_a_new_qr_code(self):
         origin = "https://192.168.1.38:8443"
         with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"):
