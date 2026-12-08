@@ -215,28 +215,44 @@ class MyFlixTest(unittest.TestCase):
         artist_link = f"https://open.spotify.com/artist/{ben_harper}"
         old_artist_link = tv.get("/spotify", query_string={"link": artist_link})
         self.assertEqual(old_artist_link.location, f"/spotify?artist={ben_harper}")
-        search = {"tracks": {"items": [
+        album_id = "4yP0hdKOZPNshxUOjY0cZj"
+        releases = {"items": [{"id": album_id, "name": "Wide Open Light", "total_tracks": 51,
+                               "images": [{"url": "https://i.scdn.co/image/release-cover"}]}], "next": "next-page"}
+        first_tracks = {"items": [
             {"id": "0VjIjW4GlUZAMYd2vXMi3b", "name": "Other artist",
              "artists": [{"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Other artist"}]},
             {"id": "11dFghVXANMlKmJXsNCbNl", "name": "Artist song",
              "artists": [{"id": ben_harper, "name": "Ben Harper"}]},
-        ], "next": "next-page"}}
-        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "Ben Harper"}, search]) as upstream:
+        ], "next": "next-page"}
+        final_tracks = {"items": [
+            {"id": "6habFhsOp2NvshLv26DqMb", "name": "Another artist song",
+             "artists": [{"id": ben_harper, "name": "Ben Harper"}]},
+        ]}
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                {"name": "Ben Harper"}, releases, first_tracks, final_tracks]) as upstream:
             page = tv.get(old_artist_link.location)
-        self.assertIn(b'data-vertical-rail aria-label="Ben Harper"', page.data)
+        self.assertIn(b'id="spotify-tracklist-title">Ben Harper', page.data)
+        self.assertIn(b'data-vertical-rail aria-label="Wide Open Light"', page.data)
         self.assertIn(b">Artist song<", page.data)
+        self.assertIn(b">Another artist song<", page.data)
+        self.assertIn(b'https://i.scdn.co/image/release-cover', page.data)
         self.assertNotIn(b"Other artist", page.data)
         self.assertNotIn(b"Date added", page.data)
-        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10"'.encode(), page.data)
-        path, query = upstream.call_args.args[1].split("?", 1)
-        self.assertEqual(path, "/v1/search")
-        self.assertEqual(parse_qs(query), {
-            "q": ['artist:"Ben Harper"'], "type": ["track"], "limit": ["10"], "offset": ["0"],
-        })
+        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=1">Next release'.encode(), page.data)
+        self.assertEqual([call.args[1] for call in upstream.call_args_list], [
+            f"/v1/artists/{ben_harper}", f"/v1/artists/{ben_harper}/albums?limit=1&offset=0",
+            f"/v1/albums/{album_id}/tracks?limit=50&offset=0", f"/v1/albums/{album_id}/tracks?limit=50&offset=50",
+        ])
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                {"name": "Ben Harper"}, {"items": releases["items"]}, final_tracks]) as upstream:
+            page = tv.get(f"/spotify?artist={ben_harper}&offset=1")
+        self.assertEqual(upstream.call_args_list[1].args[1], f"/v1/artists/{ben_harper}/albums?limit=1&offset=1")
+        self.assertIn(b">Previous release<", page.data)
+        self.assertNotIn(b">Next release<", page.data)
         player = tv.get("/spotify", query_string={
-            "artist": ben_harper, "offset": 10, "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
+            "artist": ben_harper, "offset": 1, "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
         })
-        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10" data-tv-back'.encode(), player.data)
+        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=1" data-tv-back'.encode(), player.data)
         player = tv.get("/spotify", query_string={"artist": ben_harper, "play": 1, "link": artist_link})
         self.assertIn(f'data-src="https://open.spotify.com/embed/artist/{ben_harper}?'.encode(), player.data)
         self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)

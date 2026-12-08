@@ -12,6 +12,12 @@
         {% set play_url = 'https://open.spotify.com/playlist/' ~ playlist if playlist else 'https://open.spotify.com/artist/' ~ artist %}
         <a class="button play" href="{{ url_for('spotify', category=category, playlist=playlist, artist=artist, offset=track_offset, play=1, link=play_url) }}" data-initial-focus>{{ 'Play playlist' if playlist else 'Play artist' }}</a>
         {% endif %}
+        {% if artist and track_offset %}
+        <a class="button secondary" href="{{ url_for('spotify', category=category, artist=artist, offset=(track_offset - 1) or none) }}">Previous release</a>
+        {% endif %}
+        {% if artist and more_tracks %}
+        <a class="button secondary" href="{{ url_for('spotify', category=category, artist=artist, offset=(track_offset or 0) + 1) }}">Next release</a>
+        {% endif %}
         {% if collection_consent %}
         <a class="button" href="{{ url_for('spotify_account', reconnect=1) }}"{% if not playlist and not artist %} data-initial-focus{% endif %}>
           {% if not spotify_profile %}Sign in{% elif collection == 'liked' %}Allow Liked Songs{% else %}Connect library{% endif %}
@@ -21,6 +27,7 @@
       </div>
     </div>
   </div>
+  {% if artist_release %}<h2>{{ artist_release }}</h2>{% endif %}
   {% if spotify_browse_notice %}<p class="spotify-list-notice" role="status">{{ spotify_browse_notice }}</p>{% endif %}
   {% if tracks %}
   <div class="spotify-track-headings spotify-track-line" aria-hidden="true">
@@ -30,7 +37,7 @@
     {% if not artist %}<span class="spotify-track-added">Date added</span>{% endif %}
     <span class="spotify-track-duration">Time</span>
   </div>
-  <div data-rail data-vertical-rail aria-label="{{ list_title }}">
+  <div data-rail data-vertical-rail aria-label="{{ artist_release or list_title }}">
     {% for track in tracks %}
     <a class="spotify-track-row spotify-track-line" data-card data-media-id="{{ track.number }}:{{ track.identity }}"
        href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, offset=track_offset, link='https://open.spotify.com/track/' ~ track.identity) }}">
@@ -50,13 +57,13 @@
     {% endfor %}
   </div>
   {% endif %}
-  {% if track_offset or more_tracks %}
+  {% if not artist and (track_offset or more_tracks) %}
   <nav class="spotify-list-actions spotify-list-pages" aria-label="Track pages">
     {% if track_offset %}
-    <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, offset=[0, track_offset - track_page_size]|max) }}" data-after-rails>Previous songs</a>
+    <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, offset=[0, track_offset - track_page_size]|max) }}" data-after-rails>Previous songs</a>
     {% endif %}
     {% if more_tracks %}
-    <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, offset=(track_offset or 0) + track_page_size) }}"{% if not track_offset %} data-after-rails{% endif %}>More songs</a>
+    <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, offset=(track_offset or 0) + track_page_size) }}"{% if not track_offset %} data-after-rails{% endif %}>More songs</a>
     {% endif %}
   </nav>
   {% endif %}

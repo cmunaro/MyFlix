@@ -25,7 +25,7 @@ from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
-    ARTIST_TRACK_PAGE_SIZE, BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
+    BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, home_quick_picks, public_playlist_header,
 )
 from .vibravid import VibraVid, VibraVidError
@@ -377,6 +377,7 @@ def create_app(config=None):
         reconnect = bool(name and not grant)
         tracks, more_tracks, collection_consent = (), False, False
         list_title, list_artwork = "", ""
+        artist_release = ""
         if collection == "liked" and not embed_url:
             list_title = "Liked Songs"
             if not grant:
@@ -429,9 +430,11 @@ def create_app(config=None):
                 collection_consent = True
             else:
                 try:
-                    list_title, list_artwork, tracks, more_tracks = spotify_pairs.artist_tracks(grant, artist, offset)
+                    list_title, list_artwork, artist_release, tracks, more_tracks = (
+                        spotify_pairs.artist_tracks(grant, artist, offset)
+                    )
                     if not tracks:
-                        browse_notice = "Spotify returned no songs on this page."
+                        browse_notice = "Spotify returned no songs by this artist on this page."
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this artist’s songs. You can still open the artist player."
         elif grant and not embed_url and category != "album":
@@ -454,7 +457,7 @@ def create_app(config=None):
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
-            track_offset=offset or None, track_page_size=ARTIST_TRACK_PAGE_SIZE if artist else TRACK_PAGE_SIZE,
+            artist_release=artist_release, track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE,
             collection_consent=collection_consent,
         ), 400 if error else 200
 

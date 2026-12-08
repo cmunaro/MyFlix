@@ -27,7 +27,6 @@ SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-c
                   "user-read-recently-played", "user-library-read")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
-ARTIST_TRACK_PAGE_SIZE = 10
 
 
 @dataclass(frozen=True)
@@ -357,22 +356,34 @@ def _artist_page(token, identity, offset):
     title = _name(profile.get("name"))
     if not title:
         raise SpotifyAuthError()
-    # Development Mode keeps track search after removal of the artist top-tracks API.
-    artist_filter = title.replace('"', ' ')
-    query = urlencode({
-        "q": f'artist:"{artist_filter}"', "type": "track",
-        "limit": ARTIST_TRACK_PAGE_SIZE, "offset": offset,
-    })
-    results = _spotify_json("api.spotify.com", "/v1/search?" + query, token=token).get("tracks")
-    if not isinstance(results, dict) or not isinstance(results.get("items"), list):
+    artwork = _artwork_url(profile.get("images"))
+    releases = _spotify_json("api.spotify.com", f"/v1/artists/{identity}/albums?limit=1&offset={offset}", token=token)
+    albums = releases.get("items")
+    if not isinstance(albums, list):
         raise SpotifyAuthError()
+    if not albums:
+        return title, artwork, "", (), False
+    album = albums[0]
+    album_id = album.get("id") if isinstance(album, dict) else None
+    if not isinstance(album_id, str) or not re.fullmatch(r"[a-zA-Z0-9]{22}", album_id):
+        raise SpotifyAuthError()
+
     items = []
-    for track in results["items"]:
-        artists = track.get("artists") if isinstance(track, dict) else None
-        if isinstance(artists, list) and any(isinstance(artist, dict) and artist.get("id") == identity
-                                            for artist in artists):
-            items.append({"item": track})
-    return title, _artwork_url(profile.get("images")), _track_rows(items, offset), bool(results.get("next"))
+    count = album.get("total_tracks")
+    count = max(1, count) if isinstance(count, int) else 1
+    for start in range(0, count, 50):
+        page = _spotify_json("api.spotify.com", f"/v1/albums/{album_id}/tracks?limit=50&offset={start}", token=token)
+        tracks = page.get("items")
+        if not isinstance(tracks, list):
+            raise SpotifyAuthError()
+        for track in tracks:
+            artists = track.get("artists") if isinstance(track, dict) else None
+            if isinstance(artists, list) and any(isinstance(artist, dict) and artist.get("id") == identity
+                                                for artist in artists):
+                items.append({"item": {**track, "album": album}})
+        if not tracks or not page.get("next"):
+            break
+    return title, artwork, _name(album.get("name")), _track_rows(items, 0), bool(releases.get("next"))
 
 
 def _personal_shelves(token):
