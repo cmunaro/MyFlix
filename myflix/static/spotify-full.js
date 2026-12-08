@@ -21,6 +21,45 @@
     var recovered = false;
     var recovering = false;
     var expectedTrack = '';
+    var diagnostics = /(?:^|[?&])diagnose=1(?:&|$)/.test(window.location.search);
+    var trace;
+    var traceStart;
+    var traceTimer;
+
+    function record(event, state) {
+      if (!trace || trace.length >= 24) { return; }
+      var line = (Date.now() - traceStart) + ' ' + event;
+      if (state) {
+        var track = state.track_window && state.track_window.current_track;
+        line += ' ' + (state.paused ? 'paused' : 'playing') + ','
+          + (typeof state.position === 'number' ? Math.floor(state.position) : -1) + ','
+          + (typeof state.duration === 'number' ? Math.floor(state.duration) : -1) + ','
+          + (state.loading === true ? 'loading' : 'ready') + ','
+          + (!track || !track.uri ? 'no-track' : expectedTrack && track.uri !== expectedTrack ? 'other-track' : 'track');
+      }
+      trace.push(line);
+    }
+
+    function flushTrace() {
+      if (!trace || !trace.length) { return; }
+      var events = trace;
+      trace = null;
+      window.fetch(tokenUrl.replace(/\/token$/, '/diagnostics'), {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify(events)
+      }).catch(function () {});
+    }
+
+    function startTrace(event) {
+      if (!diagnostics) { return; }
+      window.clearTimeout(traceTimer);
+      flushTrace();
+      trace = [];
+      traceStart = Date.now();
+      record(event);
+      traceTimer = window.setTimeout(flushTrace, 18000);
+    }
 
     function token() {
       return window.fetch(tokenUrl, {
@@ -56,6 +95,7 @@
       interrupted = true;
       sampleStarted = 0;
       sampleGeneration += 1;
+      record('interrupted', lastState);
       onStatus(message, true, lastState);
     }
 
@@ -63,7 +103,6 @@
       if (!state) { return; }
       var previous = lastState;
       var track = state.track_window && state.track_window.current_track;
-      if (expectedTrack && (!track || track.uri !== expectedTrack)) { return; }
       lastState = state;
       var priorTrack = previous && previous.track_window && previous.track_window.current_track;
       var now = Date.now();
@@ -85,6 +124,7 @@
       recovered = true;
       recovering = true;
       lastAdvance = now;
+      record('recovery-seek', state);
       onStatus('Restoring Spotify audio…', false, state);
       var generation = sampleGeneration;
       player.seek(state.position).catch(function () {
@@ -92,7 +132,7 @@
       });
     }
 
-    var monitorTimer = window.setInterval(function () {
+    function samplePlayback() {
       if (!monitoring || !device || starting || pending || !player.getCurrentState) { return; }
       if (sampleStarted) {
         if (Date.now() - sampleStarted > 6000) { interrupt('Spotify stopped reporting playback. Press Play to retry.'); }
@@ -104,13 +144,17 @@
       player.getCurrentState().then(function (state) {
         if (generation !== sampleGeneration) { return; }
         sampleStarted = 0;
+        record(state ? 'poll' : 'poll-null', state);
         if (events !== stateVersion) { return; }
         if (state) { checkPlayback(state); }
         else if (Date.now() - lastAdvance >= 5000) { interrupt('Spotify is no longer playing here. Press Play to retry.'); }
       }).catch(function () {
+        record('poll-error');
         if (generation === sampleGeneration) { interrupt('Spotify stopped reporting playback. Press Play to retry.'); }
       });
-    }, 2000);
+    }
+
+    var monitorTimer = window.setInterval(samplePlayback, 2000);
 
     function remote(access, action, options, body) {
       var query = '?device_id=' + encodeURIComponent(device) + options;
@@ -135,6 +179,7 @@
       token().then(function (access) {
         if (generation !== command) { return; }
         return remote(access, 'play', '', body).then(function (response) {
+          record('start-http-' + response.status);
           if (!response.ok) { throw new Error('Spotify couldn’t start full playback. Press Play to retry.'); }
         });
       }).then(function () {
@@ -144,6 +189,7 @@
           pause();
         }
         playPending();
+        samplePlayback();
       }, function (error) {
         starting = false;
         pauseAfterStart = false;
@@ -168,25 +214,33 @@
         if (stopped) { return; }
         window.clearTimeout(connectTimer);
         device = event.device_id;
+        record('device-ready');
         playPending();
       });
       player.addListener('not_ready', function () {
+        record('device-disconnected');
         device = '';
         if (monitoring) { interrupt('Spotify disconnected from this browser. Press Play to retry.'); }
       });
       player.addListener('player_state_changed', function (state) {
+        if (!trace || trace.length < 14) { record(state ? 'event' : 'event-null', state); }
         if (stopped || interrupted || !state) { return; }
         stateVersion += 1;
-        if (monitoring && !starting && !pending) { checkPlayback(state); }
+        if (starting || pending) { return; }
+        if (monitoring) { checkPlayback(state); }
         else { onState(state); }
       });
       player.addListener('initialization_error', function () { stop('Protected Spotify audio is unavailable in this browser.'); });
       player.addListener('authentication_error', function () { stop('Reconnect Spotify to enable Premium playback.'); });
       player.addListener('account_error', function () { stop('Spotify requires Premium for full playback.'); });
-      player.addListener('playback_error', function () {
+      player.addListener('playback_error', function (error) {
+        var message = error && error.message || '';
+        record(/widevine|drm|license|encrypt/i.test(message) ? 'error-protected-audio' :
+          /network|connect/i.test(message) ? 'error-network' : 'error-playback');
         if (monitoring) { interrupt('Spotify reported a playback error. Press Play to retry.'); }
       });
       player.addListener('autoplay_failed', function () {
+        record('error-autoplay');
         if (monitoring) { interrupt('Press Play to start full playback.'); }
       });
       player.connect().then(function (connected) {
@@ -209,6 +263,7 @@
 
     return {
       play: function (uri) {
+        startTrace(device ? 'select-ready' : 'select-connecting');
         expectedTrack = uri.indexOf('spotify:track:') === 0 ? uri : '';
         lastState = null;
         monitor();
@@ -220,6 +275,7 @@
         playPending();
       },
       resume: function () {
+        startTrace('resume');
         var retry = interrupted;
         monitor();
         pauseAfterStart = false;
@@ -234,6 +290,8 @@
         }
       },
       pause: function () {
+        record('pause');
+        flushTrace();
         monitoring = false;
         sampleStarted = 0;
         sampleGeneration += 1;

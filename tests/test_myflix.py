@@ -335,6 +335,14 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(token.headers["Cache-Control"], "no-store")
         self.assertEqual(tv.post("/spotify/player/token", base_url=origin).status_code, 403)
         self.assertEqual(tv.post("/spotify/player/token", headers=csrf).status_code, 403)
+        diagnostics = "/spotify/player/diagnostics"
+        self.assertEqual(tv.post(diagnostics, base_url=origin, json=["0 select-ready"]).status_code, 403)
+        self.assertEqual(tv.post(diagnostics, base_url=origin, headers=csrf, json=["Bearer secret"]).status_code, 400)
+        with self.assertLogs("myflix.app", level="INFO") as logs:
+            response = tv.post(diagnostics, base_url=origin, headers=csrf,
+                               json=["0 select-ready", "2030 poll playing,1500,180000,ready,track"])
+        self.assertEqual(response.status_code, 204)
+        self.assertIn("2030 poll playing,1500,180000,ready,track", logs.output[0])
         favourite = "/spotify/track/0VjIjW4GlUZAMYd2vXMi3b/saved"
         self.assertEqual(phone.get(favourite, base_url=origin).status_code, 401)
         self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": True}).status_code, 403)

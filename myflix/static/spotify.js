@@ -397,7 +397,6 @@
       var track = state.track_window && state.track_window.current_track;
       var uri = spotifyUri(selected);
       if (track) {
-        if (uri.indexOf('spotify:track:') === 0 && track.uri !== uri) { return; }
         if (!state.paused) {
           var names = track.artists || [];
           var images = track.album && track.album.images || [];

@@ -267,6 +267,23 @@ def create_app(config=None):
         except SpotifyAuthError as error:
             abort(error.status if error.status in (401, 403) else 502)
 
+    @app.post("/spotify/player/diagnostics")
+    def spotify_playback_diagnostics():
+        if not spotify_playback_origin():
+            abort(403)
+        _, grant = spotify_identity()
+        if not grant or not spotify_pairs.full_playback(grant):
+            abort(403)
+        if not request.content_length or request.content_length > 4096:
+            abort(400)
+        events = request.get_json(silent=True)
+        if not isinstance(events, list) or not 1 <= len(events) <= 24 or not all(
+            isinstance(event, str) and re.fullmatch(r"[a-z0-9 ,:-]{1,90}", event) for event in events
+        ):
+            abort(400)
+        app.logger.info("Spotify playback diagnostics: %s", " | ".join(events))
+        return "", 204
+
     @app.get("/spotify/account")
     def spotify_account():
         name, grant = spotify_identity()
