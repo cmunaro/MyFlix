@@ -3,8 +3,8 @@
 {% block title %}Spotify · MyFlix{% endblock %}
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
-{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='fullscreen-player') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='fullscreen-player') }}" defer></script>
+{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='playback-state') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='spotify.js', v='playback-state') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='fullscreen-player') }}" defer></script>

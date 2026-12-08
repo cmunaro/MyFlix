@@ -65,7 +65,9 @@
 
   function updateProgress() {
     if (!duration || scrubbing) { return; }
-    var current = Math.min(duration, position + (playing && !buffering ? Date.now() - updatedAt : 0));
+    var elapsedSinceUpdate = Date.now() - updatedAt;
+    if (full) { elapsedSinceUpdate = Math.min(elapsedSinceUpdate, 2000); }
+    var current = Math.min(duration, position + (playing && !buffering ? elapsedSinceUpdate : 0));
     range.value = Math.floor(current / 1000);
     elapsed.textContent = timeLabel(current);
     range.setAttribute('aria-valuetext', elapsed.textContent + ' of ' + durationLabel.textContent);
@@ -100,7 +102,15 @@
     }
   }
 
-  function playerUnavailable(message) {
+  function playerUnavailable(message, halted, state) {
+    if (halted || state) {
+      updatePlayback({
+        isPaused: halted || state.paused,
+        isBuffering: !halted,
+        position: state && state.position,
+        duration: state && state.duration
+      });
+    }
     status.textContent = message;
   }
 
@@ -382,7 +392,7 @@
 
   window.setInterval(updateProgress, 500);
   if (tokenUrl && window.MyFlixSpotifyFull) {
-    full = window.MyFlixSpotifyFull(tokenUrl, function (state) {
+    full = window.MyFlixSpotifyFull(tokenUrl, function (state, recovering) {
       if (!selected || !fullStarted) { return; }
       var track = state.track_window && state.track_window.current_track;
       var uri = spotifyUri(selected);
@@ -400,7 +410,8 @@
       groupWindow = uri.indexOf('spotify:track:') === 0 ? null : state.track_window;
       updateSkips();
       if (!repeatPending && typeof state.repeat_mode === 'number') { setRepeat(state.repeat_mode === 2); }
-      updatePlayback({isPaused: state.paused, position: state.position, duration: state.duration});
+      updatePlayback({isPaused: state.paused, position: state.position, duration: state.duration,
+        isBuffering: recovering || state.loading === true});
     }, playerUnavailable, function (message) {
       full = null;
       groupWindow = null;
