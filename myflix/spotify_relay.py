@@ -55,7 +55,7 @@ class SpotifyRelay:
             if playback and playback.ticket != ticket:
                 raise RelayBusy()
             if not playback:
-                if action != "play":
+                if action not in ("play", "prepare"):
                     return
                 playback = self.playback = Playback(grant, ticket)
                 threading.Thread(target=self._run, args=(playback,), daemon=True).start()
@@ -63,6 +63,8 @@ class SpotifyRelay:
                 raise RelayBusy()
             if action == "close":
                 playback.stopped.set()
+            elif action == "prepare":
+                playback.last_seen = time.monotonic()
             else:
                 if epoch < playback.epoch:
                     return
@@ -96,6 +98,8 @@ class SpotifyRelay:
             playback = self.playback
             if not playback or playback.stopped.is_set() or not hmac.compare_digest(playback.receiver, secret):
                 return None
+            if not playback.status:
+                self.logger.info("Spotify Pi receiver connected to MyFlix")
             playback.status.update(updates)
             commands = list(playback.commands)
             playback.commands.clear()
@@ -152,13 +156,14 @@ class SpotifyRelay:
             browser = subprocess.Popen([
                 self.tools["chromium"], "--headless=new", "--disable-gpu", "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check",
+                "--disable-background-networking",
                 "--autoplay-policy=no-user-gesture-required", f"--user-data-dir={self.home / 'browser'}",
                 self.receiver_url + "#" + playback.receiver,
             ], env=env, start_new_session=True)
             self.logger.info("Started the Spotify Pi receiver")
             while not playback.stopped.wait(1):
                 with self.lock:
-                    idle = time.monotonic() - playback.last_seen > 45
+                    idle = time.monotonic() - playback.last_seen > 90
                 if idle:
                     break
                 if browser.poll() is not None or pulse.poll() is not None:
@@ -211,7 +216,7 @@ class SpotifyRelay:
             meter = subprocess.Popen(capture + ["--rate=8000", "--channels=1"], env=playback.audio_env,
                                      stdout=subprocess.PIPE, bufsize=0)
             try:
-                deadline = time.monotonic() + 40
+                deadline = time.monotonic() + 70
                 audible = 0
                 while not playback.stopped.is_set() and playback.epoch == epoch and time.monotonic() < deadline:
                     if not select.select([meter.stdout], [], [], .25)[0]:

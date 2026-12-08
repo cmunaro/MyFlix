@@ -120,6 +120,7 @@
       });
     }
     poll();
+    send('prepare', null);
 
     return {
       isPlaying: function () { return playing; },

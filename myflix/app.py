@@ -323,7 +323,7 @@ def create_app(config=None):
         if not isinstance(body, dict) or type(body.get("epoch")) is not int or not 0 <= body["epoch"] <= 2**31 - 1:
             abort(400)
         action, value = body.get("action"), body.get("value")
-        valid = (action in ("resume", "pause", "close") and value is None or
+        valid = (action in ("prepare", "resume", "pause", "close") and value is None or
                  action == "play" and isinstance(value, str) and
                  re.fullmatch(r"spotify:(?:track|album|playlist|artist):[a-zA-Z0-9]{22}", value) or
                  action == "seek" and type(value) is int and 0 <= value <= 24 * 60 * 60 * 1000 or
