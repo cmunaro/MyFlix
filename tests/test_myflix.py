@@ -194,6 +194,13 @@ class MyFlixTest(unittest.TestCase):
         player = tv.get("/spotify", query_string={"collection": "liked", "offset": 50,
                                                  "link": "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b"})
         self.assertIn(b'href="/spotify?collection=liked&amp;offset=50" data-tv-back', player.data)
+        with patch("myflix.spotify._spotify_json", return_value=recently_played["items"][0]["track"]) as upstream:
+            details = tv.get("/spotify/player/track/0VjIjW4GlUZAMYd2vXMi3b")
+        self.assertEqual(details.json, {
+            "title": "Recently listened song", "artists": "Recently played artist",
+            "artwork": "https://i.scdn.co/image/recent-cover",
+        })
+        self.assertEqual(upstream.call_args.args, ("api.spotify.com", "/v1/tracks/0VjIjW4GlUZAMYd2vXMi3b"))
         with patch("myflix.spotify._spotify_json", side_effect=[
                 {"items": playlists["items"][:2], "next": "next-page"}, playlists]):
             weekly = tv.get("/spotify?collection=discover-weekly")
@@ -343,6 +350,29 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b'id="spotify-error"', response.data)
         self.assertNotIn(b'id="spotify-embed"', response.data)
+
+    def test_spotify_track_player_uses_validated_public_metadata_and_has_seek_control(self):
+        track = "0VjIjW4GlUZAMYd2vXMi3b"
+        with patch("myflix.spotify._spotify_json") as upstream:
+            page = self.client.get("/spotify", query_string={"link": f"https://open.spotify.com/track/{track}"})
+            upstream.assert_not_called()
+        self.assertIn(f'data-details-url="/spotify/player/track/{track}"'.encode(), page.data)
+        self.assertIn(b'id="spotify-progress" type="range"', page.data)
+        self.assertIn(b'aria-label="Play" data-initial-focus', page.data)
+        self.assertIn(b'<details class="spotify-player">', page.data)
+        with patch("myflix.spotify._spotify_json", return_value={
+            "title": "Blinding Lights", "thumbnail_url": "https://example.com/image.jpg",
+        }) as upstream:
+            self.assertEqual(self.client.get(f"/spotify/player/track/{track}").json, {
+                "title": "Blinding Lights", "artists": "", "artwork": "",
+            })
+            self.assertEqual(self.client.get(f"/spotify/player/show/{track}").status_code, 404)
+            self.assertEqual(self.client.get("/spotify/player/track/invalid").status_code, 404)
+            upstream.assert_called_once()
+            self.assertEqual(upstream.call_args.args[0], "open.spotify.com")
+            query = urlsplit(upstream.call_args.args[1])
+            self.assertEqual(query.path, "/oembed")
+            self.assertEqual(parse_qs(query.query), {"url": [f"https://open.spotify.com/track/{track}"]})
 
     def post(self, path, data=None, body=None):
         if body is not None:

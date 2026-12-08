@@ -3,7 +3,7 @@
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
 {% if embed_url %}
-<script src="{{ url_for('static', filename='spotify.js', v='embed-2') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify.js', v='now-playing') }}" defer></script>
 {% elif artist and not release and releases %}
 <script src="{{ url_for('static', filename='spotify-artist.js') }}" defer></script>
 {% elif not category and not list_title %}
@@ -48,16 +48,34 @@
 {% block content %}
 <div class="spotify-content{{ ' spotify-browse' if not embed_url else '' }}">
   {% if embed_url %}
-  <section class="spotify-detail">
-    <h1>Spotify</h1>
-    <div class="spotify-player">
+  <section class="spotify-detail" aria-labelledby="spotify-now-title" data-details-url="{{ player_details_url }}">
+    <div class="spotify-now-playing">
+      <div class="spotify-now-cover">
+        <span aria-hidden="true">♫</span>
+        <img id="spotify-now-artwork" alt="" hidden>
+      </div>
+      <div class="spotify-now-content">
+        <h1 id="spotify-now-title">Spotify</h1>
+        <p id="spotify-now-artist" hidden></p>
+        <div class="spotify-progress">
+          <input id="spotify-progress" type="range" min="0" max="1" value="0" step="1" aria-label="Playback position" disabled>
+          <div class="spotify-time">
+            <time id="spotify-elapsed">0:00</time><time id="spotify-duration">–:–</time>
+          </div>
+        </div>
+        <div class="spotify-actions">
+          <button id="spotify-playback" class="spotify-play-toggle" type="button" aria-label="Play" data-initial-focus>
+            <span id="spotify-play-symbol" aria-hidden="true">▶</span>
+          </button>
+          <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, _anchor=song_anchor) }}" data-tv-back>Back to browse</a>
+        </div>
+        <p id="spotify-status" role="status">Loading Spotify…</p>
+      </div>
+    </div>
+    <details class="spotify-player"{% if player_kind != 'track' %} open{% endif %}>
+      <summary>Spotify controls</summary>
       <iframe id="spotify-embed" data-src="{{ embed_url }}" title="Spotify player" width="100%" height="152" tabindex="-1" allow="autoplay; encrypted-media"></iframe>
-    </div>
-    <div class="spotify-actions">
-      <button id="spotify-playback" type="button" data-initial-focus>Play</button>
-      <a class="button secondary" href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, _anchor=song_anchor) }}" data-tv-back>Browse</a>
-    </div>
-    <p id="spotify-status" role="status">Loading Spotify…</p>
+    </details>
   </section>
   {% elif list_title %}
   {% include 'spotify_tracklist.html' %}

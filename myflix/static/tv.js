@@ -189,7 +189,7 @@
         return;
       }
       if (!back && (code < 37 || code > 40)) { return; }
-    } else if (active && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) { return; }
+    } else if (active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !(back && active.type === 'range')) { return; }
     if (back) {
       if (adminPage) {
         var details = active && active.closest ? active.closest('details[open]') : null;

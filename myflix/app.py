@@ -361,6 +361,16 @@ def create_app(config=None):
             song_offset=song_offset, track_offset=track_offset, more=more,
         )
 
+    @app.get("/spotify/player/<kind>/<identity>")
+    def spotify_player_details(kind, identity):
+        if kind not in ("track", "album", "artist", "playlist") or not re.fullmatch(r"[a-zA-Z0-9]{22}", identity):
+            abort(404)
+        _, grant = spotify_identity()
+        try:
+            return jsonify(spotify_pairs.player_details(grant, kind, identity))
+        except SpotifyAuthError:
+            return jsonify({}), 502
+
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()
@@ -380,6 +390,8 @@ def create_app(config=None):
         song_anchor = None
         offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
         embed_url = ""
+        player_details_url = ""
+        player_kind = ""
         error = ""
         if link:
             match = re.fullmatch(
@@ -393,6 +405,8 @@ def create_app(config=None):
                 if kind == "track" and song_offset is not None:
                     song_anchor = f"spotify-song-{identity}"
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
+                player_kind = kind
+                player_details_url = url_for("spotify_player_details", kind=kind, identity=identity)
             else:
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
         name, grant = spotify_identity()
@@ -482,6 +496,7 @@ def create_app(config=None):
         return render_template(
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
+            player_details_url=player_details_url, player_kind=player_kind,
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
