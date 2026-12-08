@@ -379,10 +379,11 @@ class MyFlixTest(unittest.TestCase):
         audio = relay_player.data.split(b'data-relay-audio="', 1)[1].split(b'"', 1)[0].decode()
         relay = app.extensions["spotify_relay"]
         command = {"action": "play", "value": "spotify:track:0VjIjW4GlUZAMYd2vXMi3b", "epoch": 0}
-        self.assertEqual(tv.post(control, base_url=origin, json=command).status_code, 403)
+        play = {**command, "audio": True}
+        self.assertEqual(tv.post(control, base_url=origin, json=play).status_code, 403)
         self.assertEqual(phone.get(control, base_url=origin).status_code, 401)
         with patch.object(relay, "_run"):
-            self.assertEqual(tv.post(control, base_url=origin, headers=csrf, json=command).status_code, 204)
+            self.assertEqual(tv.post(control, base_url=origin, headers=csrf, json=play).status_code, 204)
         receiver = app.test_client()
         self.assertEqual(receiver.get("/spotify/player/receiver", base_url=origin).status_code, 200)
         with receiver.session_transaction(base_url=origin) as browser:
@@ -393,12 +394,24 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(receiver.post("/spotify/player/token", base_url=origin,
                                        headers=headers).json, {"access_token": "sdk-token"})
         self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
-                                       json={"epoch": 0}).json, {"commands": [command]})
+                                       json={"epoch": 0}).json, {"commands": []})
+        relay.playback.capture = (relay.playback.ticket, 0)
+        self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
+                                       json={"epoch": 0}).json,
+                         {"commands": [{**command, "generation": relay.playback.generation}]})
         with patch.object(relay, "audio", return_value=(b"test audio",)):
             self.assertEqual(phone.get(audio, base_url=origin).data, b"test audio")
         self.assertEqual(phone.get(audio.replace("0.mp3", "bad.mp3"), base_url=origin).status_code, 404)
+        first_receiver = relay.playback.receiver
+        self.assertEqual(tv.post(control, base_url=origin, headers=csrf,
+                                 json={"action": "close", "epoch": 1}).status_code, 204)
+        self.assertIsNone(relay.playback.ticket)
+        self.assertEqual(relay.playback.receiver, first_receiver)
+        self.assertFalse(relay.playback.stopped.is_set())
+        self.assertEqual(app.extensions["spotify_relay_grant"](), relay.playback.grant)
         self.assertEqual(tv.post("/spotify/sign-out", base_url=origin, headers=csrf).status_code, 303)
         self.assertIsNone(relay.receiver_grant(relay.playback.receiver))
+        self.assertIsNone(app.extensions["spotify_relay_grant"]())
 
     def test_widevine_test_can_run_independently_of_spotify(self):
         origin = "https://192.168.1.38:8443"

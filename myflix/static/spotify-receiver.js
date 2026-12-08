@@ -2,7 +2,8 @@
   var receiver = window.location.hash.slice(1);
   if (!/^[a-zA-Z0-9_-]{43}$/.test(receiver)) { return; }
   var csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
-  var update = {state: null, message: '', halted: false, recovering: false, epoch: 0, fatal: false};
+  var update = {state: null, message: '', halted: false, recovering: false, epoch: 0, generation: 0,
+    fatal: false, ready: false};
 
   function trackData(track) {
     if (!track) { return null; }
@@ -32,17 +33,24 @@
 
   function unavailable(message) {
     update.fatal = true;
+    update.ready = false;
     status(message, true);
   }
 
+  function reported(event) {
+    if (event === 'sdk-device-ready') { update.ready = true; }
+    else if (event === 'sdk-device-disconnected') { update.ready = false; }
+  }
+
   var player = window.MyFlixSpotifyFull(document.body.getAttribute('data-token-url'), stateChanged,
-    status, unavailable, null, receiver);
+    status, unavailable, reported, receiver);
   if (!player) { unavailable('Protected audio could not start on the Pi.'); }
 
   function run(command) {
+    update.generation = command.generation;
     update.epoch = command.epoch;
     if (!player || update.fatal) { return; }
-    if (command.action === 'pause') { player.pause(); }
+    if (command.action === 'pause') { return player.pause(); }
     else if (command.action === 'repeat') {
       player.repeat(command.value, function (success) {
         if (!success) { status('Spotify couldn’t set repeat.'); }
@@ -65,8 +73,9 @@
       return response.json();
     }).then(function (result) {
       if (!result) { return; }
-      result.commands.forEach(run);
-      window.setTimeout(poll, 750);
+      return result.commands.reduce(function (prior, command) {
+        return prior.then(function () { return run(command); });
+      }, Promise.resolve()).then(function () { window.setTimeout(poll, 750); });
     }).catch(function () { window.setTimeout(poll, 1500); });
   }
 

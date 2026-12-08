@@ -80,9 +80,10 @@ def create_app(config=None):
     relay = None
     if spotify_oauth and app.config["SPOTIFY_PI_RELAY"]:
         candidate = SpotifyRelay(Path(database).parent, spotify_oauth.origin + "/spotify/player/receiver",
-                                 app.config["SPOTIFY_LAN_CA_FILE"], app.logger)
+                                 app.config["SPOTIFY_LAN_CA_FILE"], app.logger, spotify_pairs.full_playback)
         if candidate.available:
             relay = app.extensions["spotify_relay"] = candidate
+            app.extensions["spotify_relay_grant"] = spotify_pairs.relay_grant
         else:
             app.logger.warning("Spotify Pi relay needs Chromium, PulseAudio, LAME, certutil and the LAN CA")
     spotify_qrencode = shutil.which("qrencode")
@@ -307,7 +308,8 @@ def create_app(config=None):
         if not relay or not spotify_playback_origin():
             abort(404)
         updates = request.get_json(silent=True)
-        if not isinstance(updates, dict) or set(updates) - {"state", "message", "halted", "recovering", "epoch", "fatal"}:
+        if not isinstance(updates, dict) or set(updates) - {
+                "state", "message", "halted", "recovering", "epoch", "fatal", "ready", "generation"}:
             abort(400)
         commands = relay.exchange(relay_secret(), updates)
         if commands is None:
@@ -323,18 +325,22 @@ def create_app(config=None):
         if not isinstance(body, dict) or type(body.get("epoch")) is not int or not 0 <= body["epoch"] <= 2**31 - 1:
             abort(400)
         action, value = body.get("action"), body.get("value")
-        valid = (action in ("prepare", "resume", "pause", "close") and value is None or
+        audio_required = body.get("audio", False)
+        valid = (action in ("prepare", "pause", "close") and value is None or
+                 action == "resume" and (value is None or type(value) is int and 0 <= value <= 24 * 60 * 60 * 1000) or
                  action == "play" and isinstance(value, str) and
                  re.fullmatch(r"spotify:(?:track|album|playlist|artist):[a-zA-Z0-9]{22}", value) or
                  action == "seek" and type(value) is int and 0 <= value <= 24 * 60 * 60 * 1000 or
                  action == "skip" and type(value) is int and value in (-1, 1) or
                  action == "repeat" and type(value) is bool)
-        if not valid:
+        if not valid or type(audio_required) is not bool or audio_required and action not in ("play", "resume", "seek", "skip"):
             abort(400)
         try:
-            relay.control(grant, ticket, action, value, body["epoch"])
+            relay.control(grant, ticket, action, value, body["epoch"], audio_required)
         except RelayBusy:
             abort(409)
+        if action in ("prepare", "play"):
+            spotify_pairs.remember_relay(grant)
         return "", 204
 
     @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.mp3")

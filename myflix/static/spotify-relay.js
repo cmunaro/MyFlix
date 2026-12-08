@@ -10,6 +10,10 @@
     var audible = false;
     var established = false;
     var lastState;
+    var playhead = 0;
+    var offset = 0;
+    var startedAt = 0;
+    var trackUri;
     var uri;
     var queue = [];
     var sending = false;
@@ -19,6 +23,23 @@
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
+    }
+
+    function position() {
+      if (!playing || !audio.getAttribute('src') || !isFinite(audio.currentTime)) { return playhead; }
+      var current = offset + Math.max(0, audio.currentTime * 1000 - startedAt);
+      if (lastState && lastState.repeat_mode === 2 && lastState.duration > 0 && current >= lastState.duration) {
+        startedAt += lastState.duration - offset;
+        offset = playhead = 0;
+        current = Math.max(0, audio.currentTime * 1000 - startedAt);
+      }
+      playhead = Math.max(playhead, current);
+      return playhead;
+    }
+
+    function resetPosition(milliseconds, clock) {
+      offset = playhead = milliseconds;
+      startedAt = clock || 0;
     }
 
     function request(method, value, callback) {
@@ -53,17 +74,17 @@
       });
     }
 
-    function send(action, value, complete) {
-      queue.push({command: {action: action, value: value, epoch: epoch}, complete: complete});
+    function send(action, value, complete, needAudio) {
+      queue.push({command: {action: action, value: value, epoch: epoch, audio: needAudio === true}, complete: complete});
       dispatch();
     }
 
     function stream(action, value) {
       epoch += 1;
       stopAudio();
-      send(action, value);
+      send(action, value, null, playing);
       if (!playing) { return; }
-      onStatus('Starting Spotify on the Pi…');
+      onStatus('Waiting for Spotify audio…');
       var starting = epoch;
       audio.src = audioUrl.replace(/\/0\.mp3$/, '/' + epoch + '.mp3');
       var promise = audio.play();
@@ -77,7 +98,10 @@
       }
     }
 
-    audio.addEventListener('playing', function () { audible = playing; });
+    audio.addEventListener('playing', function () {
+      audible = playing;
+      if (audible) { onStatus(''); }
+    });
     audio.addEventListener('waiting', function () { audible = false; });
     audio.addEventListener('error', function () {
       if (playing && audio.getAttribute('src')) {
@@ -100,6 +124,11 @@
             onStatus(status.message || 'The Pi Spotify receiver stopped. Press Play to retry.', true, lastState);
           }
           if (active && status.state) {
+            var track = status.state.track_window && status.state.track_window.current_track;
+            if (track && track.uri) {
+              if (trackUri && trackUri !== track.uri) { resetPosition(0, audio.currentTime * 1000); }
+              trackUri = track.uri;
+            }
             lastState = status.state;
             onState(lastState, status.recovering || (playing && !audible));
           }
@@ -116,31 +145,54 @@
           stopAudio();
           onStatus('The Pi Spotify player disconnected. Press Play to retry.', true, lastState);
         }
+        if (active && playing && !audible && requested === epoch && !(status && status.halted)) {
+          var message = !status || !status.ready ? 'Starting Spotify on the Pi…' : 'Waiting for Spotify audio…';
+          if (status && status.stream_epoch === epoch) { message = 'Buffering audio on the TV…'; }
+          onStatus(message);
+        }
         window.setTimeout(poll, 750);
       });
     }
     poll();
     send('prepare', null);
+    window.addEventListener('pagehide', function () {
+      if (!active || !window.fetch) { return; }
+      window.fetch(controlUrl, {
+        method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify({action: 'close', value: null, epoch: epoch})
+      }).catch(function () {});
+    });
 
     return {
       isPlaying: function () { return playing; },
+      position: position,
       play: function (selected) {
         uri = selected;
         lastState = null;
+        trackUri = '';
+        resetPosition(0);
         active = playing = true;
         stream('play', uri);
       },
       resume: function () {
+        resetPosition(position());
         active = playing = true;
-        stream(established ? 'resume' : 'play', established ? null : uri);
+        stream(established ? 'resume' : 'play', established ? Math.floor(playhead) : uri);
       },
       pause: function () {
+        resetPosition(position());
         playing = false;
         stream('pause', null);
         onStatus('', true, lastState);
       },
-      seek: function (milliseconds) { stream('seek', milliseconds); },
-      skip: function (direction) { playing = true; stream('skip', direction); },
+      seek: function (milliseconds) { resetPosition(milliseconds); stream('seek', milliseconds); },
+      skip: function (direction) {
+        trackUri = '';
+        resetPosition(0);
+        playing = true;
+        stream('skip', direction);
+      },
       repeat: function (enabled, complete) { send('repeat', enabled, complete); },
       close: function () {
         active = playing = established = false;

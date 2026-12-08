@@ -220,6 +220,17 @@ class SpotifyAccounts:
                 (browser, int(time.time())),
             ).fetchone())
 
+    def relay_grant(self):
+        with connect(self.database) as db:
+            grant = db.execute("""SELECT g.browser FROM settings s JOIN spotify_grants g ON g.browser=s.value
+                WHERE s.key='spotify_relay_grant' AND g.full_playback=1 AND g.expires>?""", (int(time.time()),)).fetchone()
+        return grant["browser"] if grant else None
+
+    def remember_relay(self, browser):
+        with connect(self.database) as db:
+            db.execute("""INSERT INTO settings (key, value) VALUES ('spotify_relay_grant', ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value<>excluded.value""", (browser,))
+
     def playback_token(self, browser):
         if not self.full_playback(browser):
             raise SpotifyAuthError(403)
@@ -232,6 +243,7 @@ class SpotifyAccounts:
     def disconnect(self, browser):
         with connect(self.database) as db:
             db.execute("DELETE FROM spotify_grants WHERE browser=?", (browser,))
+            db.execute("DELETE FROM settings WHERE key='spotify_relay_grant' AND value=?", (browser,))
         self.cached_home.cache_clear()
         self.cached_liked.cache_clear()
         self.cached_playlist.cache_clear()

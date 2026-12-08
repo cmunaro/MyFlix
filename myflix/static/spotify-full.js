@@ -211,7 +211,7 @@
     }
 
     function pause() {
-      if (device) { player.pause().catch(function () { onStatus('Spotify couldn’t pause playback.'); }); }
+      if (device) { return player.pause().catch(function () { onStatus('Spotify couldn’t pause playback.'); }); }
     }
 
     function playPending() {
@@ -337,7 +337,7 @@
         onStatus(device ? 'Starting full playback…' : 'Connecting to Spotify…');
         playPending();
       },
-      resume: function () {
+      resume: function (milliseconds) {
         startTrace('resume');
         var retry = interrupted;
         monitor();
@@ -346,7 +346,8 @@
         if (pending) { playPending(); }
         else if (device) {
           var resume = function () { return player.resume(); };
-          var operation = retry && lastState ? player.seek(lastState.position).then(resume) : resume();
+          var offset = typeof milliseconds === 'number' ? milliseconds : retry && lastState ? lastState.position : null;
+          var operation = offset !== null ? player.seek(offset).then(resume) : resume();
           operation.catch(function () { interrupt('Spotify couldn’t resume playback.'); });
         } else {
           interrupt('Spotify is disconnected. Reload Spotify to reconnect.');
@@ -361,7 +362,7 @@
         command += 1;
         pending = '';
         pauseAfterStart = starting;
-        pause();
+        return pause();
       },
       seek: function (milliseconds) {
         lastAdvance = Date.now();

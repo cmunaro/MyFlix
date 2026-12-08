@@ -92,7 +92,8 @@
     if (!duration || scrubbing) { return; }
     var elapsedSinceUpdate = Date.now() - updatedAt;
     if (full) { elapsedSinceUpdate = Math.min(elapsedSinceUpdate, 2000); }
-    var current = Math.min(duration, position + (playing && !buffering ? elapsedSinceUpdate : 0));
+    var current = Math.min(duration, full && full.position ? full.position() :
+      position + (playing && !buffering ? elapsedSinceUpdate : 0));
     range.value = Math.floor(current / 1000);
     elapsed.textContent = timeLabel(current);
     range.setAttribute('aria-valuetext', elapsed.textContent + ' of ' + durationLabel.textContent);

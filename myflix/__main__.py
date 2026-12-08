@@ -3,7 +3,7 @@ import os
 import signal
 import threading
 
-from waitress import serve
+from waitress import create_server
 
 from .app import create_app
 from .engine import ManagedEngine
@@ -50,9 +50,14 @@ def main():
                     return
 
         threading.Thread(target=monitor, name="engine-monitor", daemon=True).start()
-        serve(app, host=os.environ.get("MYFLIX_HOST", "0.0.0.0"),
-              port=int(os.environ.get("MYFLIX_PORT", "8090")), threads=4,
-              trusted_proxy="127.0.0.1", trusted_proxy_headers={"forwarded"})
+        server = create_server(app, host=os.environ.get("MYFLIX_HOST", "0.0.0.0"),
+                               port=int(os.environ.get("MYFLIX_PORT", "8090")), threads=4,
+                               trusted_proxy="127.0.0.1", trusted_proxy_headers={"forwarded"})
+        if relay := app.extensions.get("spotify_relay"):
+            if grant := app.extensions["spotify_relay_grant"]():
+                relay.warm(grant)
+        server.print_listen("Serving on http://{}:{}")
+        server.run()
         if engine.process.poll() is not None:
             raise RuntimeError("Bundled download engine exited")
     except KeyboardInterrupt:
