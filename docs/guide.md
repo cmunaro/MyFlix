@@ -132,6 +132,8 @@ Use on a trusted home LAN. TV browsing/playback and progress updates are availab
 
 To serve the whole app over HTTPS, bind MyFlix to loopback with `MYFLIX_HOST=127.0.0.1` and keep `MYFLIX_PORT=8090` for the backend. On the existing LAN TLS listener, proxy all paths to `127.0.0.1:8090`, preserve the Host header, and send `Forwarded: proto=https`. On the LAN address, listen on the old HTTP port and return a 308 redirect to the HTTPS origin with the original path and query string. MyFlix sets separate Secure session cookies on HTTPS.
 
+Stream `/media/` responses as the backend sends them. TVs can ask for an open-ended byte range and wait for the first bytes before decoding. In Lighttpd, set `server.stream-response-body = 2` inside the HTTPS listener's `$HTTP["url"] =~ "^/media/"` condition to keep buffering bounded on the Pi.
+
 ## TV compatibility
 
 On VIDAA/Hisense TV user agents, MyFlix enables remote mode: page cursors are hidden and virtual-pointer movement does not reveal the playback overlay. A remote key or click requests fullscreen with `navigationUI: "hide"`; older WebKit fullscreen APIs are supported too. Fullscreen requests need a user gesture and can be rejected by firmware. Back and the fullscreen button still exit normally. Desktop cursor behavior is unchanged.
