@@ -43,6 +43,7 @@
       </form>
       {% endif %}
       <a class="button secondary" href="{{ url_for('spotify') }}" data-initial-focus data-tv-back>Back to Spotify</a>
+      {% if request.is_secure %}<a class="button secondary" href="{{ url_for('widevine_test') }}">Widevine test</a>{% endif %}
     </div>
   </section>
 </div>

@@ -373,6 +373,26 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'data-diagnostics-url="/spotify/player/diagnostics"', trace_player.data)
         self.assertIn("script-src 'self' https://sdk.scdn.co;", player.headers["Content-Security-Policy"])
 
+    def test_widevine_test_can_run_independently_of_spotify(self):
+        origin = "https://192.168.1.38:8443"
+        app = create_app({"TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": ""})
+        tv = app.test_client()
+        account = tv.get("/spotify/account", base_url=origin)
+        self.assertIn(b'href="/widevine-test"', account.data)
+        page = tv.get("/widevine-test", base_url=origin)
+        self.assertIn(b'id="widevine-video"', page.data)
+        self.assertIn("https://cwip-shaka-proxy.appspot.com", page.headers["Content-Security-Policy"])
+        with tv.session_transaction(base_url=origin) as browser:
+            csrf = {"X-CSRF-Token": browser["csrf"]}
+        self.assertEqual(tv.post("/widevine-test", base_url=origin, json="passed at 20s").status_code, 403)
+        with self.assertLogs("myflix.app", level="INFO") as logs:
+            response = tv.post("/widevine-test", base_url=origin, json="passed at 20s",
+                               headers={**csrf, "User-Agent": "VIDAA/4.0"})
+        self.assertEqual(response.status_code, 204)
+        self.assertIn("Widevine test (VIDAA): passed at 20s", logs.output[0])
+        self.assertEqual(tv.post("/widevine-test", base_url=origin, headers=csrf,
+                                 json="unrecognized result").status_code, 400)
+
     def test_spotify_profile_only_sign_in_offers_a_new_qr_code(self):
         origin = "https://192.168.1.38:8443"
         with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"):
