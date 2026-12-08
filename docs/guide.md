@@ -128,7 +128,9 @@ sudo journalctl -u myflix -f
 curl http://127.0.0.1:8090/health
 ```
 
-Use on a trusted home LAN. TV browsing/playback and progress updates are available to LAN clients; admin management and download operations are password-free for anyone who can reach the service. All writes require CSRF tokens. No admin password environment variable is needed; existing `MYFLIX_ADMIN_PASSWORD` values are ignored and can be removed. Do not port-forward the service. Remote access needs a VPN or an authenticated TLS reverse proxy. For direct HTTPS behind a proxy, also configure Flask's secure session cookie appropriately. MyFlix does not provide multi-user profiles. Removing a video in admin deletes the selected library file while retaining catalog details and watch history; staging originals and sidecars remain.
+Use on a trusted home LAN. TV browsing/playback and progress updates are available to LAN clients; admin management and download operations are password-free for anyone who can reach the service. All writes require CSRF tokens. No admin password environment variable is needed; existing `MYFLIX_ADMIN_PASSWORD` values are ignored and can be removed. Do not port-forward the service. Remote access needs a VPN or an authenticated TLS reverse proxy. MyFlix does not provide multi-user profiles. Removing a video in admin deletes the selected library file while retaining catalog details and watch history; staging originals and sidecars remain.
+
+To serve the whole app over HTTPS, bind MyFlix to loopback with `MYFLIX_HOST=127.0.0.1` and keep `MYFLIX_PORT=8090` for the backend. On the existing LAN TLS listener, proxy all paths to `127.0.0.1:8090`, preserve the Host header, and send `Forwarded: proto=https`. On the LAN address, listen on the old HTTP port and return a 308 redirect to the HTTPS origin with the original path and query string. MyFlix sets separate Secure session cookies on HTTPS.
 
 ## TV compatibility
 
