@@ -3,8 +3,8 @@
 {% block title %}Spotify · MyFlix{% endblock %}
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
-{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='playback-state-2') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='tv-playback-start') }}" defer></script>
+{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='playback-trace') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='spotify.js', v='playback-trace') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='tv-playback-start') }}" defer></script>
@@ -130,6 +130,7 @@
 {% block footer %}
 <section id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen{% if not embed_url %} hidden{% endif %}
         {% if full_playback %}data-streaming-token="{{ url_for('spotify_playback_token') }}"{% endif %}
+        {% if full_playback and request.args.get('diagnose') == '1' %}data-diagnostics-url="{{ url_for('spotify_playback_diagnostics') }}"{% endif %}
         data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"
         data-start-embed="{{ embed_url }}" data-start-details="{{ player_details_url }}"
         data-return-url="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, _anchor=song_anchor) }}">

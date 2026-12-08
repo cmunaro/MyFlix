@@ -1,6 +1,6 @@
 /* Spotify Web Playback SDK runs only on the trusted HTTPS player origin. */
 (function () {
-  window.MyFlixSpotifyFull = function (tokenUrl, onState, onStatus, unavailable) {
+  window.MyFlixSpotifyFull = function (tokenUrl, onState, onStatus, unavailable, report) {
     if (!window.isSecureContext || !window.fetch || !navigator.requestMediaKeySystemAccess) { return null; }
     var csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
     var player;
@@ -27,6 +27,7 @@
     var traceTimer;
 
     function record(event, state) {
+      if (report && /^(?:device-ready|device-disconnected|start-http-|error-)/.test(event)) { report('sdk-' + event); }
       if (!trace || trace.length >= 24) { return; }
       var line = (Date.now() - traceStart) + ' ' + event;
       if (state) {
@@ -230,9 +231,18 @@
         if (monitoring) { checkPlayback(state); }
         else { onState(state); }
       });
-      player.addListener('initialization_error', function () { stop('Protected Spotify audio is unavailable in this browser.'); });
-      player.addListener('authentication_error', function () { stop('Reconnect Spotify to enable Premium playback.'); });
-      player.addListener('account_error', function () { stop('Spotify requires Premium for full playback.'); });
+      player.addListener('initialization_error', function () {
+        record('error-initialization');
+        stop('Protected Spotify audio is unavailable in this browser.');
+      });
+      player.addListener('authentication_error', function () {
+        record('error-authentication');
+        stop('Reconnect Spotify to enable Premium playback.');
+      });
+      player.addListener('account_error', function () {
+        record('error-account');
+        stop('Spotify requires Premium for full playback.');
+      });
       player.addListener('playback_error', function (error) {
         var message = error && error.message || '';
         record(/widevine|drm|license|encrypt/i.test(message) ? 'error-protected-audio' :

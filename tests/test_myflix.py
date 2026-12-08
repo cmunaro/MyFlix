@@ -358,7 +358,10 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual([call.kwargs["method"] for call in upstream.call_args_list[1:]], ["PUT", "DELETE"])
         with patch("myflix.spotify.SpotifyAccounts.home", return_value=((), None, (), False)):
             player = tv.get("/spotify", base_url=origin)
+            trace_player = tv.get("/spotify?diagnose=1", base_url=origin)
         self.assertIn(b'data-streaming-token="/spotify/player/token"', player.data)
+        self.assertNotIn(b'data-diagnostics-url=', player.data)
+        self.assertIn(b'data-diagnostics-url="/spotify/player/diagnostics"', trace_player.data)
         self.assertIn("script-src 'self' https://sdk.scdn.co;", player.headers["Content-Security-Policy"])
 
     def test_spotify_profile_only_sign_in_offers_a_new_qr_code(self):

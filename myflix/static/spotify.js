@@ -20,6 +20,10 @@
   var favourite = document.getElementById('spotify-favourite');
   var likedConnect = document.getElementById('spotify-liked-connect');
   var csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
+  var traceUrl = screen.getAttribute('data-diagnostics-url');
+  var traceStarted = Date.now();
+  var traceCount = 0;
+  var tracedState = false;
   var ready = false;
   var playing = false;
   var buffering = false;
@@ -45,6 +49,27 @@
   var saved;
   var favouriteVersion = 0;
   var favouriteBusy = false;
+
+  function report(event) {
+    if (!traceUrl || traceCount >= 18) { return; }
+    traceCount += 1;
+    try {
+      var request = new XMLHttpRequest();
+      request.open('POST', traceUrl);
+      request.setRequestHeader('Content-Type', 'application/json');
+      request.setRequestHeader('X-CSRF-Token', csrf);
+      request.send(JSON.stringify([(Date.now() - traceStarted) + ' ' + event]));
+    } catch (error) { traceUrl = ''; }
+  }
+
+  if (traceUrl) {
+    report('page-loaded');
+    window.addEventListener('error', function (event) {
+      if (event.lineno && /\/static\/spotify(?:-full)?\.js/.test(event.filename || '')) {
+        report('browser-error-line-' + event.lineno);
+      }
+    });
+  }
 
   function send(command, seconds) {
     var message = {command: command};
@@ -138,6 +163,7 @@
       if (!shouldPlay) { full.pause(); }
       else if (fullStarted) { full.resume(); }
       else {
+        report('premium-play-command');
         fullStarted = true;
         full.play(spotifyUri(selected));
       }
@@ -280,6 +306,7 @@
   }
 
   function start(embed, detailsUrl, label, play, link) {
+    report((play ? 'select-' : 'open-') + (full ? 'premium' : 'preview') + '-screen');
     if (screen.hidden || !selected) {
       returnFocus = link || document.activeElement;
       screen.hidden = false;
@@ -294,6 +321,7 @@
       return;
     }
     selected = embed;
+    tracedState = false;
     updateSkips();
     var uri = spotifyUri(embed).split(':');
     currentTrack(uri[1] === 'track' ? uri[2] : '');
@@ -402,6 +430,10 @@
   if (tokenUrl && window.MyFlixSpotifyFull) {
     full = window.MyFlixSpotifyFull(tokenUrl, function (state, recovering) {
       if (!selected || !fullStarted) { return; }
+      if (!tracedState) {
+        tracedState = true;
+        report(state.paused ? 'first-sdk-state-paused' : 'first-sdk-state-playing');
+      }
       var track = state.track_window && state.track_window.current_track;
       var uri = spotifyUri(selected);
       if (track) {
@@ -420,6 +452,7 @@
       updatePlayback({isPaused: state.paused, position: state.position, duration: state.duration,
         isBuffering: recovering || state.loading === true});
     }, playerUnavailable, function (message) {
+      report('fallback-to-preview');
       full = null;
       groupWindow = null;
       if (selected) { updateSkips(); }
@@ -429,9 +462,16 @@
         playOnReady = false;
         loadPreview(selected);
       }
-    });
-    if (full) { playbackMode.textContent = 'Spotify Premium'; }
-    else { fullError = 'Protected audio is unavailable in this browser.'; }
+    }, report);
+    if (full) {
+      report('sdk-initializing');
+      playbackMode.textContent = 'Spotify Premium';
+    } else {
+      report('sdk-browser-unavailable');
+      fullError = 'Protected audio is unavailable in this browser.';
+    }
+  } else if (traceUrl) {
+    report('sdk-script-missing');
   }
   var initial = screen.getAttribute('data-start-embed');
   if (initial) {
