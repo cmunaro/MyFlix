@@ -1,4 +1,5 @@
 {% from "spotify_track_rows.html" import track_headings, track_row with context %}
+{% from "spotify_play_link.html" import playback %}
 <section class="spotify-tracklist" aria-labelledby="spotify-tracklist-title">
   <div class="spotify-list-heading">
     {% if list_artwork %}
@@ -12,7 +13,7 @@
         {% if playlist or artist %}
         {% set play_kind = 'playlist' if playlist else 'album' if release else 'artist' %}
         {% set play_url = 'https://open.spotify.com/' ~ play_kind ~ '/' ~ (playlist or release or artist) %}
-        <a class="button play" href="{{ url_for('spotify', category=category, playlist=playlist, artist=artist, release=release, offset=track_offset, play=1, link=play_url) }}" data-initial-focus>Play {{ play_kind }}</a>
+        <a class="button play" href="{{ url_for('spotify', category=category, playlist=playlist, artist=artist, release=release, offset=track_offset, play=1, link=play_url) }}" {{ playback(play_kind, playlist or release or artist) }} data-initial-focus>Play {{ play_kind }}</a>
         {% endif %}
         {% if collection_consent %}
         <a class="button" href="{{ url_for('spotify_account', reconnect=1) }}"{% if not playlist and not artist %} data-initial-focus{% endif %}>

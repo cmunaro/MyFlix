@@ -391,7 +391,6 @@ def create_app(config=None):
         offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
         embed_url = ""
         player_details_url = ""
-        player_kind = ""
         error = ""
         if link:
             match = re.fullmatch(
@@ -405,7 +404,6 @@ def create_app(config=None):
                 if kind == "track" and song_offset is not None:
                     song_anchor = f"spotify-song-{identity}"
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
-                player_kind = kind
                 player_details_url = url_for("spotify_player_details", kind=kind, identity=identity)
             else:
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
@@ -417,7 +415,7 @@ def create_app(config=None):
         tracks, more_tracks, collection_consent = (), False, False
         list_title, list_artwork = "", ""
         releases, more_releases = (), False
-        if collection == "liked" and not embed_url:
+        if collection == "liked":
             list_title = "Liked Songs"
             if not grant:
                 browse_notice = "Connect Spotify to see your Liked Songs."
@@ -431,7 +429,7 @@ def create_app(config=None):
                     collection_consent = auth_error.status in (400, 401, 403)
                     browse_notice = ("Approve library access to see your Liked Songs."
                                      if collection_consent else "Spotify couldn’t load your Liked Songs. Try again.")
-        elif collection == "discover-weekly" and not embed_url:
+        elif collection == "discover-weekly":
             list_title = "Discover Weekly"
             if not grant:
                 browse_notice = "Connect your Spotify library to open your Discover Weekly."
@@ -446,7 +444,7 @@ def create_app(config=None):
             if not browse_notice:
                 browse_notice = ("Save Spotify’s Discover Weekly playlist in the Spotify app, "
                                  "then open this shortcut again.")
-        elif playlist and not embed_url:
+        elif playlist:
             list_title, list_artwork = public_playlist_header(playlist)
             if not grant:
                 browse_notice = "Sign in to browse this playlist’s songs."
@@ -462,7 +460,7 @@ def create_app(config=None):
                         browse_notice = "Spotify returned no songs on this page."
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this playlist’s songs. Try again."
-        elif artist and not embed_url:
+        elif artist:
             list_title = "Spotify release" if release else "Spotify artist"
             if not grant:
                 browse_notice = "Sign in to browse this artist’s songs."
@@ -479,7 +477,7 @@ def create_app(config=None):
                         browse_notice = "Spotify returned no songs or releases on this page."
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this release." if release else "Spotify couldn’t load this artist’s catalog."
-        elif grant and not embed_url and category != "album":
+        elif grant and category != "album":
             try:
                 personal_shelves, discover, suggestions, unavailable = spotify_pairs.home(grant)
                 if unavailable:
@@ -496,7 +494,7 @@ def create_app(config=None):
         return render_template(
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
-            player_details_url=player_details_url, player_kind=player_kind,
+            player_details_url=player_details_url,
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,

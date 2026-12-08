@@ -1,6 +1,7 @@
 /* ES5: the Spotify iframe plays audio while MyFlix owns remote focus. */
 (function () {
   var origin = 'https://open.spotify.com';
+  var bar = document.getElementById('spotify-bottom-player');
   var iframe = document.getElementById('spotify-embed');
   var button = document.getElementById('spotify-playback');
   var symbol = document.getElementById('spotify-play-symbol');
@@ -8,6 +9,10 @@
   var elapsed = document.getElementById('spotify-elapsed');
   var durationLabel = document.getElementById('spotify-duration');
   var status = document.getElementById('spotify-status');
+  var title = document.getElementById('spotify-now-title');
+  var artist = document.getElementById('spotify-now-artist');
+  var artwork = document.getElementById('spotify-now-artwork');
+  var openTrack = document.getElementById('spotify-open-track');
   var ready = false;
   var playing = false;
   var buffering = false;
@@ -16,6 +21,9 @@
   var updatedAt = Date.now();
   var scrubbing = false;
   var playTimer;
+  var loadTimer;
+  var selected;
+  var playOnReady = false;
 
   function send(command, seconds) {
     var message = {command: command};
@@ -61,12 +69,7 @@
 
   function playerUnavailable(message) {
     status.textContent = message;
-    iframe.parentNode.setAttribute('open', '');
   }
-
-  var loadTimer = window.setTimeout(function () {
-    playerUnavailable('Spotify did not load. Reload the page or try the Spotify controls below.');
-  }, 20000);
 
   // The Spotify v1 loader calls eval. Use its iframe messages so vendor code
   // runs only in the cross-origin player and MyFlix can keep its script policy.
@@ -77,6 +80,7 @@
       ready = true;
       window.clearTimeout(loadTimer);
       status.textContent = '';
+      if (playOnReady) { playback(true); }
     } else if ((event.data.type === 'playback_update' || event.data.type === 'playback_started') && event.data.payload) {
       updatePlayback(event.data.payload);
     } else if (event.data.type === 'error') {
@@ -93,7 +97,7 @@
       send('resume');
       status.textContent = 'Starting playback…';
       playTimer = window.setTimeout(function () {
-        playerUnavailable('Spotify did not start playing. Try the Spotify controls below.');
+        playerUnavailable('Press Play to start the preview.');
       }, 10000);
     } else {
       send('pause');
@@ -131,25 +135,72 @@
     if (!event.repeat) { playback(code === 415 || (code === 179 && !playing)); }
   });
 
-  var details = new XMLHttpRequest();
-  details.open('GET', document.querySelector('[data-details-url]').getAttribute('data-details-url'));
-  details.onload = function () {
-    if (details.status !== 200) { return; }
-    var metadata = JSON.parse(details.responseText);
-    if (metadata.title) { document.getElementById('spotify-now-title').textContent = metadata.title; }
-    if (metadata.artists) {
-      var artist = document.getElementById('spotify-now-artist');
-      artist.textContent = metadata.artists;
-      artist.hidden = false;
+  function start(embed, detailsUrl, label, play) {
+    if (embed === selected) {
+      if (!playing && play) { playback(true); }
+      return;
     }
-    if (metadata.artwork) {
-      var artwork = document.getElementById('spotify-now-artwork');
-      artwork.onload = function () { artwork.hidden = false; };
-      artwork.src = metadata.artwork;
-    }
-  };
-  details.send();
+    selected = embed;
+    ready = false;
+    playOnReady = play;
+    scrubbing = false;
+    duration = 0;
+    range.disabled = true;
+    range.value = 0;
+    elapsed.textContent = '0:00';
+    durationLabel.textContent = '\u2013:\u2013';
+    updatePlayback({isPaused: true, position: 0});
+    title.textContent = label || 'Spotify';
+    openTrack.href = embed.replace('/embed/', '/').split('?')[0];
+    artist.hidden = true;
+    artwork.hidden = true;
+    artwork.removeAttribute('src');
+    status.textContent = 'Loading preview…';
+    bar.hidden = false;
+    document.body.classList.add('spotify-playing');
+    window.clearTimeout(playTimer);
+    window.clearTimeout(loadTimer);
+    loadTimer = window.setTimeout(function () { playerUnavailable('Spotify did not load.'); }, 20000);
+
+    // A replacement browsing context keeps delayed events from an old song out of the player.
+    var frame = iframe.cloneNode(false);
+    frame.src = embed;
+    iframe.parentNode.replaceChild(frame, iframe);
+    iframe = frame;
+
+    var details = new XMLHttpRequest();
+    details.open('GET', detailsUrl);
+    details.onload = function () {
+      if (details.status !== 200 || iframe !== frame) { return; }
+      var metadata = JSON.parse(details.responseText);
+      if (metadata.title) { title.textContent = metadata.title; }
+      if (metadata.artists) {
+        artist.textContent = metadata.artists;
+        artist.hidden = false;
+      }
+      if (metadata.artwork) {
+        artwork.onload = function () { artwork.hidden = false; };
+        artwork.src = metadata.artwork;
+      }
+    };
+    details.send();
+  }
+
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+    var link = event.target;
+    while (link && link.tagName !== 'A') { link = link.parentNode; }
+    if (!link || !link.hasAttribute('data-spotify-embed')) { return; }
+    event.preventDefault();
+    var titleText = link.querySelector('strong');
+    start(link.getAttribute('data-spotify-embed'), link.getAttribute('data-spotify-details'),
+      titleText ? titleText.textContent : link.textContent.trim(), true);
+  });
 
   window.setInterval(updateProgress, 500);
-  iframe.src = iframe.getAttribute('data-src');
+  var initial = bar.getAttribute('data-start-embed');
+  if (initial) {
+    start(initial, bar.getAttribute('data-start-details'), '', false);
+    if (window.history && history.replaceState) { history.replaceState(null, '', bar.getAttribute('data-return-url')); }
+  }
 }());

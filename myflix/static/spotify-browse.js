@@ -1,0 +1,54 @@
+/* Keep playback mounted while the TV browses another Spotify list. */
+(function () {
+  if (!window.DOMParser || !window.history || !history.pushState) { return; }
+  var pending;
+  var main = document.querySelector('main');
+
+  function browse(url, push) {
+    var target = document.createElement('a');
+    target.href = url;
+    if (target.pathname !== '/spotify' || target.host !== location.host || target.protocol !== location.protocol) {
+      return false;
+    }
+    if (pending) {
+      pending.onload = pending.onerror = pending.ontimeout = null;
+      pending.abort();
+    }
+    var request = new XMLHttpRequest();
+    pending = request;
+    request.open('GET', target.href);
+    request.timeout = 20000;
+    request.onerror = request.ontimeout = function () { location.href = target.href; };
+    request.onload = function () {
+      pending = null;
+      var page = new DOMParser().parseFromString(request.responseText, 'text/html');
+      var content = page.querySelector('main .spotify-content');
+      if (request.status !== 200 || !content) { location.href = target.href; return; }
+      if (push) { history.pushState(null, '', (request.responseURL || target.href).split('#')[0] + target.hash); }
+      main.innerHTML = '';
+      main.appendChild(document.importNode(content, true));
+      ['.spotify-filters', '.spotify-account-link'].forEach(function (selector) {
+        var old = document.querySelector(selector);
+        var replacement = page.querySelector(selector);
+        if (old && replacement) { old.parentNode.replaceChild(document.importNode(replacement, true), old); }
+      });
+      window.scrollTo(0, 0);
+      var event = document.createEvent('Event');
+      event.initEvent('spotifybrowse', false, false);
+      document.dispatchEvent(event);
+      window.MyFlixTV.refreshShelves();
+      window.MyFlixTV.restoreBrowseFocus();
+    };
+    request.send();
+    return true;
+  }
+
+  window.MyFlixSpotifyBrowse = function (url) { return browse(url, true); };
+  window.addEventListener('popstate', function () { browse(location.href, false); });
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+    var link = event.target;
+    while (link && link.tagName !== 'A') { link = link.parentNode; }
+    if (link && !link.target && browse(link.href, true)) { event.preventDefault(); }
+  });
+}());

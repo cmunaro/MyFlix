@@ -242,39 +242,40 @@
   object-fit: cover;
   object-position: center 38%;
 }
-.spotify-detail { width: 92%; max-width: 1120px; margin: 12px auto 0; }
-.spotify-now-playing {
+#spotify-bottom-player {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 5%;
-  padding: clamp(20px, 4vw, 52px);
-  border: 1px solid #35443e;
-  border-radius: 20px;
-  background: linear-gradient(130deg, #23352e, #18201d 70%);
+  gap: 18px;
+  padding: 12px 4%;
+  border-top: 1px solid #35443e;
+  background: #18201d;
 }
-.spotify-now-cover {
-  position: relative;
-  flex: 0 0 36%;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #384942;
-}
-.spotify-now-cover::before { content: ''; display: block; padding-top: 100%; }
-.spotify-now-cover > * { position: absolute; inset: 0; width: 100%; height: 100%; }
-.spotify-now-cover span { display: flex; align-items: center; justify-content: center; font-size: 4rem; color: #b7c8bf; }
-.spotify-now-cover img { object-fit: cover; }
-.spotify-now-content { flex: 1 1 0; min-width: 0; }
-.spotify-now-content h1 { margin: 0; font-size: clamp(30px, 4.5vw, 64px); line-height: 1.05; overflow-wrap: break-word; }
-#spotify-now-artist { margin: 12px 0 0; font-size: 22px; color: #c5dace; }
-.spotify-progress { margin: 24px 0 16px; }
-.spotify-progress input { display: block; width: 100%; margin: 0; accent-color: #b2ebce; cursor: pointer; }
-.spotify-time { display: flex; justify-content: space-between; margin-top: 6px; color: #d3dfd9; font-size: 16px; font-variant-numeric: tabular-nums; }
-.spotify-actions { display: flex; align-items: center; gap: 16px; }
-.spotify-play-toggle { width: 64px; height: 64px; padding: 0; border-radius: 50%; background: #b2ebce; color: #12211b; font-size: 25px; }
-.spotify-actions .button { padding: 12px 18px; font-size: 17px; }
+#spotify-bottom-player[hidden] { display: none; }
+.spotify-playing main { padding-bottom: 105px; }
+.spotify-now-track { display: flex; align-items: center; gap: 12px; flex: 0 1 32%; min-width: 0; }
+.spotify-now-track img { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; }
+.spotify-now-track div { min-width: 0; }
+.spotify-now-track strong, #spotify-now-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spotify-now-track strong { display: block; font-size: 17px; }
+#spotify-now-artist:not([hidden]) { display: block; font-size: 14px; color: #c5dace; }
+.spotify-progress { display: flex; align-items: center; gap: 10px; flex: 1 1 34%; min-width: 0; }
+.spotify-progress input { flex: 1; min-width: 0; margin: 0; accent-color: #b2ebce; cursor: pointer; }
+.spotify-progress time, .spotify-player-feedback { color: #d3dfd9; font-size: 14px; font-variant-numeric: tabular-nums; }
+.spotify-play-toggle { flex: 0 0 44px; height: 44px; padding: 0; border-radius: 50%; background: #b2ebce; color: #12211b; font-size: 18px; }
+.spotify-player-feedback { flex: 0 0 16%; }
+#spotify-status { display: block; color: var(--muted); }
+#spotify-open-track { display: block; text-decoration: underline; }
+#spotify-embed { position: absolute; width: 456px; height: 152px; clip: rect(0, 0, 0, 0); border: 0; pointer-events: none; }
 @media (max-width: 650px) {
-  .spotify-now-playing { display: block; padding: 20px; }
-  .spotify-now-cover { width: 60%; max-width: 240px; margin: 0 auto 20px; }
+  #spotify-bottom-player { flex-wrap: wrap; gap: 8px; padding: 8px 4%; }
+  .spotify-now-track { flex: 1 1 50%; }
+  .spotify-progress { order: 1; flex-basis: 100%; }
+  .spotify-now-track img { width: 36px; height: 36px; }
 }
 .spotify-pair-qr { display: block; width: 300px; max-width: 100%; height: auto; border-radius: 8px; }
 .spotify-link-form { max-width: 910px; padding-top: 12px; }
@@ -409,8 +410,4 @@
   .spotify-card { flex-basis: 32%; }
   .spotify-picks .spotify-shortcut { flex-basis: 58%; }
 }
-.spotify-player { margin: 16px 0; }
-.spotify-player summary { width: fit-content; padding: 8px; cursor: pointer; color: #d3dfd9; font-size: 16px; }
-.spotify-player iframe { display: block; width: 100%; border: 0; border-radius: 12px; }
-.tv-remote .spotify-player iframe { pointer-events: none; }
-#spotify-status, #spotify-error { color: var(--muted); font-size: 18px; }
+#spotify-error { color: var(--muted); font-size: 18px; }

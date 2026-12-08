@@ -1,0 +1,4 @@
+{% macro playback(kind, identity) -%}
+data-spotify-embed="https://open.spotify.com/embed/{{ kind }}/{{ identity }}?utm_source=iframe-api"
+data-spotify-details="{{ url_for('spotify_player_details', kind=kind, identity=identity) }}"
+{%- endmacro %}

@@ -48,7 +48,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b'aria-label="Search library"', response.data)
         self.assertNotIn(b'aria-label="Manage library"', response.data)
         self.assertIn(b'class="spotify-account-link" href="/spotify/account"', response.data)
-        self.assertNotIn(b'id="spotify-embed"', response.data)
+        self.assertIn(b'id="spotify-bottom-player" aria-label="Spotify playback" hidden', response.data)
         for label in (b"Quick picks", b"Playlists", b"Albums", b"Songs"):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
         self.assertIn(b'data-rail aria-label="Quick picks continued"', response.data)
@@ -193,7 +193,7 @@ class MyFlixTest(unittest.TestCase):
             self.assertEqual(upstream.call_args.args[1], "/v1/me/tracks?limit=25&offset=50")
         player = tv.get("/spotify", query_string={"collection": "liked", "offset": 50,
                                                  "link": "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b"})
-        self.assertIn(b'href="/spotify?collection=liked&amp;offset=50" data-tv-back', player.data)
+        self.assertIn(b'data-return-url="/spotify?collection=liked&amp;offset=50"', player.data)
         with patch("myflix.spotify._spotify_json", return_value=recently_played["items"][0]["track"]) as upstream:
             details = tv.get("/spotify/player/track/0VjIjW4GlUZAMYd2vXMi3b")
         self.assertEqual(details.json, {
@@ -273,7 +273,7 @@ class MyFlixTest(unittest.TestCase):
             "artist": ben_harper, "release": album_id, "offset": 10,
             "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
         })
-        self.assertIn(f'href="/spotify?artist={ben_harper}&amp;release={album_id}&amp;offset=10" data-tv-back'.encode(), player.data)
+        self.assertIn(f'data-return-url="/spotify?artist={ben_harper}&amp;release={album_id}&amp;offset=10"'.encode(), player.data)
         with patch("myflix.spotify._spotify_json", side_effect=[
                 releases, {**album, "tracks": {**first_tracks, "total": 3}}, final_tracks]) as upstream:
             page = tv.get(song_feed)
@@ -288,11 +288,11 @@ class MyFlixTest(unittest.TestCase):
             "artist": ben_harper, "song_offset": 1, "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
         })
         self.assertIn(
-            f'href="/spotify?artist={ben_harper}&amp;song_offset=1#spotify-song-11dFghVXANMlKmJXsNCbNl" data-tv-back'.encode(),
+            f'data-return-url="/spotify?artist={ben_harper}&amp;song_offset=1#spotify-song-11dFghVXANMlKmJXsNCbNl"'.encode(),
             player.data,
         )
         player = tv.get("/spotify", query_string={"artist": ben_harper, "play": 1, "link": artist_link})
-        self.assertIn(f'data-src="https://open.spotify.com/embed/artist/{ben_harper}?'.encode(), player.data)
+        self.assertIn(f'data-start-embed="https://open.spotify.com/embed/artist/{ben_harper}?'.encode(), player.data)
         self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
         self.assertNotIn(b"Example listener", tv.get("/spotify").data)
         self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "expired")
@@ -327,7 +327,7 @@ class MyFlixTest(unittest.TestCase):
         response = self.client.get("/spotify", query_string={
             "category": "album", "link": "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc",
         })
-        self.assertIn(b'href="/spotify?category=album" data-tv-back', response.data)
+        self.assertIn(b'data-return-url="/spotify?category=album"', response.data)
 
     def test_spotify_view_accepts_share_links_and_rejects_other_hosts(self):
         identity = "37i9dQZF1DXcBWIGoYBM5M"
@@ -342,24 +342,24 @@ class MyFlixTest(unittest.TestCase):
             "playlist": identity, "play": 1, "link": f"https://open.spotify.com/playlist/{identity}",
         })
         self.assertEqual(response.status_code, 200)
-        self.assertIn(f'data-src="https://open.spotify.com/embed/playlist/{identity}?'.encode(), response.data)
-        self.assertIn(f'href="/spotify?playlist={identity}" data-tv-back'.encode(), response.data)
+        self.assertIn(f'data-start-embed="https://open.spotify.com/embed/playlist/{identity}?'.encode(), response.data)
+        self.assertIn(f'data-return-url="/spotify?playlist={identity}"'.encode(), response.data)
         response = self.client.get("/spotify", query_string={
             "link": f"https://open.spotify.com.example.com/playlist/{identity}",
         })
         self.assertEqual(response.status_code, 400)
         self.assertIn(b'id="spotify-error"', response.data)
-        self.assertNotIn(b'id="spotify-embed"', response.data)
+        self.assertIn(b'id="spotify-bottom-player" aria-label="Spotify playback" hidden', response.data)
 
     def test_spotify_track_player_uses_validated_public_metadata_and_has_seek_control(self):
         track = "0VjIjW4GlUZAMYd2vXMi3b"
         with patch("myflix.spotify._spotify_json") as upstream:
             page = self.client.get("/spotify", query_string={"link": f"https://open.spotify.com/track/{track}"})
             upstream.assert_not_called()
-        self.assertIn(f'data-details-url="/spotify/player/track/{track}"'.encode(), page.data)
+        self.assertIn(f'data-start-details="/spotify/player/track/{track}"'.encode(), page.data)
         self.assertIn(b'id="spotify-progress" type="range"', page.data)
-        self.assertIn(b'aria-label="Play" data-initial-focus', page.data)
-        self.assertIn(b'<details class="spotify-player">', page.data)
+        self.assertIn(b'id="spotify-playback" class="spotify-play-toggle" type="button" aria-label="Play"', page.data)
+        self.assertIn(b'<footer id="spotify-bottom-player" aria-label="Spotify playback"\n', page.data)
         with patch("myflix.spotify._spotify_json", return_value={
             "title": "Blinding Lights", "thumbnail_url": "https://example.com/image.jpg",
         }) as upstream:

@@ -55,7 +55,8 @@ function screen(storage = {}, height = 900, options = {}) {
     getElementById() { return null; },
     addEventListener(name, fn) { listeners[name] = fn; },
     querySelector(selector) {
-      if (selector === '[data-after-rails]') return afterRails;
+      if (selector === '[data-after-rails]:not([hidden])') return afterRails;
+      if (selector.indexOf('#spotify-bottom-player') === 0) return null;
       if (selector === '[data-tv-back]') return options.backHref ? {href: options.backHref} : null;
       return selector === '.home-hero [data-initial-focus]' ? (options.homeHero === false ? null : hero) : selector === '[data-initial-focus]' ? hero : selector === '.tv-header a' ? header : null;
     },

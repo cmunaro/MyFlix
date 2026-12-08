@@ -120,8 +120,10 @@
     if (rail.hasAttribute('data-vertical-rail')) {
       var header = document.querySelector('.tv-header');
       var topEdge = header ? header.getBoundingClientRect().bottom + 8 : 8;
+      var footer = document.querySelector('#spotify-bottom-player:not([hidden])');
+      var bottomEdge = footer ? footer.getBoundingClientRect().top : window.innerHeight;
       var row = el.getBoundingClientRect();
-      if (row.top < topEdge || row.bottom > window.innerHeight - 8) {
+      if (row.top < topEdge || row.bottom > bottomEdge - 8) {
         window.scrollTo(0, Math.max(0, window.pageYOffset + row.top - topEdge));
       }
       return;
@@ -142,6 +144,10 @@
       try { el.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
       catch (e) { el.scrollIntoView(false); }
     }
+  }
+  function afterRails() {
+    return document.querySelector('[data-after-rails]:not([hidden])') ||
+      document.querySelector('#spotify-bottom-player:not([hidden]) button');
   }
   function remember(el) {
     if (!el || !el.hasAttribute('data-card')) { return; }
@@ -200,7 +206,8 @@
       if (fullscreenElement()) { exitFullscreen(); }
       else if (location.pathname !== '/' || location.search) {
         var backLink = document.querySelector('[data-tv-back]');
-        location.href = backLink ? backLink.href : '/';
+        var destination = backLink ? backLink.href : '/';
+        if (!window.MyFlixSpotifyBrowse || !window.MyFlixSpotifyBrowse(destination)) { location.href = destination; }
       }
       event.preventDefault(); return;
     }
@@ -219,7 +226,7 @@
         } else if (code === 40) {
           var followingRail = rails[rails.indexOf(rail) + 1];
           focus(cards[index + 1] || (followingRail && followingRail.querySelector('[data-card]')) ||
-            document.querySelector('[data-after-rails]'));
+            afterRails());
         }
       } else if (code === 37 || code === 39) {
         focus(cards[index + (code === 37 ? -1 : 1)]);
@@ -230,12 +237,12 @@
           var saved = nextRail.getAttribute('data-selected');
           var start = nextRail.hasAttribute('data-vertical-rail') ? 0 : index;
           focus(nextCards[Math.min(saved === null ? start : Number(saved), nextCards.length - 1)] ||
-            document.querySelector('[data-after-rails]'));
+            afterRails());
         } else if (code === 38) {
           focus(document.querySelector('[data-initial-focus]') || document.querySelector('.tv-header a'));
           window.scrollTo(0, 0);
         } else {
-          focus(document.querySelector('[data-after-rails]'));
+          focus(afterRails());
         }
       }
       event.preventDefault(); return;
@@ -261,7 +268,8 @@
     });
     focus(best); event.preventDefault();
   });
-  if (!document.getElementById('player') && (document.body.className.indexOf('tv-browse') !== -1 || adminPage)) {
+  function restoreBrowseFocus() {
+    if (document.getElementById('player') || (document.body.className.indexOf('tv-browse') === -1 && !adminPage)) { return; }
     var target = document.querySelector('[autofocus]') || document.querySelector('[data-initial-focus]') || document.querySelector('[data-card]');
     var homeAction = location.pathname === '/' && document.querySelector('.home-hero [data-initial-focus]');
     // Home opens on Play/Resume; saved shelf positions belong to browsing pages.
@@ -277,6 +285,8 @@
     focus(target);
     if (homeAction && target === homeAction) { window.scrollTo(0, 0); }
   }
+  window.MyFlixTV.restoreBrowseFocus = restoreBrowseFocus;
+  restoreBrowseFocus();
   window.MyFlixTV.refreshShelves = desktopShelfArrows;
   desktopShelfArrows();
 }());
