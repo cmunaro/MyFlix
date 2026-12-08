@@ -27,7 +27,7 @@
     var traceTimer;
 
     function record(event, state) {
-      if (report && /^(?:device-ready|device-disconnected|start-http-|error-)/.test(event)) { report('sdk-' + event); }
+      if (report && /^(?:device-ready|device-disconnected|start-http-|error-|recovery-seek|interrupted)/.test(event)) { report('sdk-' + event); }
       if (!trace || trace.length >= 24) { return; }
       var line = (Date.now() - traceStart) + ' ' + event;
       if (state) {
@@ -247,7 +247,11 @@
         var message = error && error.message || '';
         record(/widevine|drm|license|encrypt/i.test(message) ? 'error-protected-audio' :
           /network|connect/i.test(message) ? 'error-network' : 'error-playback');
-        if (monitoring) { interrupt('Spotify reported a playback error. Press Play to retry.'); }
+        if (monitoring) {
+          // The SDK can still report advancing playback after this generic error.
+          // Keep the controls in sync and let polling detect and recover a stall.
+          samplePlayback();
+        }
       });
       player.addListener('autoplay_failed', function () {
         record('error-autoplay');
