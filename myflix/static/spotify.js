@@ -381,8 +381,16 @@
   document.getElementById('spotify-close').addEventListener('click', closePlayer);
   window.MyFlixSpotifyPlayerBack = closePlayer;
 
+  document.addEventListener('keydown', function (event) {
+    if (!window.MyFlixTV || !window.MyFlixTV.isTV || event.keyCode !== 13 || event.defaultPrevented) { return; }
+    var link = document.activeElement;
+    if (!link || !link.hasAttribute('data-spotify-embed')) { return; }
+    event.preventDefault();
+    if (!event.repeat) { selectLink(link); }
+  });
+
   document.addEventListener('click', function (event) {
-    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+    if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
     var link = event.target;
     while (link && link.tagName !== 'A') { link = link.parentNode; }
     if (!link || !link.hasAttribute('data-spotify-embed')) { return; }

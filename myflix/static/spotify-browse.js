@@ -49,7 +49,7 @@
     browse(location.href, false);
   });
   document.addEventListener('click', function (event) {
-    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+    if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
     var link = event.target;
     while (link && link.tagName !== 'A') { link = link.parentNode; }
     if (link && !link.target && browse(link.href, true)) { event.preventDefault(); }
