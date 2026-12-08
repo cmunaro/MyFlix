@@ -27,7 +27,8 @@ SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-c
                   "user-read-recently-played", "user-library-read")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
-RELEASE_PAGE_SIZE = 12
+# Spotify Development Mode limits artist release requests to ten items.
+RELEASE_PAGE_SIZE = 10
 
 
 @dataclass(frozen=True)
