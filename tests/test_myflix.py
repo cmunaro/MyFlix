@@ -48,7 +48,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b'aria-label="Search library"', response.data)
         self.assertNotIn(b'aria-label="Manage library"', response.data)
         self.assertIn(b'class="spotify-account-link" href="/spotify/account"', response.data)
-        self.assertIn(b'id="spotify-bottom-player" aria-label="Spotify playback" hidden', response.data)
+        self.assertIn(b'id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen hidden', response.data)
         for label in (b"Quick picks", b"Playlists", b"Albums", b"Songs"):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
         self.assertIn(b'data-rail aria-label="Quick picks continued"', response.data)
@@ -99,7 +99,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(authorize["redirect_uri"], [origin + "/spotify/callback"])
         self.assertEqual(set(authorize["scope"][0].split()), {
             "user-read-private", "playlist-read-private", "playlist-read-collaborative", "user-read-recently-played",
-            "user-library-read",
+            "user-library-read", "user-library-modify",
         })
         self.assertEqual(authorize["show_dialog"], ["true"])
         self.assertEqual(authorize["code_challenge_method"], ["S256"])
@@ -335,6 +335,19 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(token.headers["Cache-Control"], "no-store")
         self.assertEqual(tv.post("/spotify/player/token", base_url=origin).status_code, 403)
         self.assertEqual(tv.post("/spotify/player/token", headers=csrf).status_code, 403)
+        favourite = "/spotify/track/0VjIjW4GlUZAMYd2vXMi3b/saved"
+        self.assertEqual(phone.get(favourite, base_url=origin).status_code, 401)
+        self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": True}).status_code, 403)
+        self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": "yes"}, headers=csrf).status_code, 400)
+        self.assertEqual(tv.get("/spotify/track/bad/saved", base_url=origin).status_code, 404)
+        with patch("myflix.spotify._spotify_json", side_effect=[[False], None, None]) as upstream:
+            self.assertEqual(tv.get(favourite, base_url=origin).json, {"saved": False})
+            self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": True}, headers=csrf).json, {"saved": True})
+            self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": False}, headers=csrf).json, {"saved": False})
+        path, query = upstream.call_args_list[0].args[1].split("?", 1)
+        self.assertEqual(path, "/v1/me/library/contains")
+        self.assertEqual(parse_qs(query), {"uris": ["spotify:track:0VjIjW4GlUZAMYd2vXMi3b"]})
+        self.assertEqual([call.kwargs["method"] for call in upstream.call_args_list[1:]], ["PUT", "DELETE"])
         with patch("myflix.spotify.SpotifyAccounts.home", return_value=((), None, (), False)):
             player = tv.get("/spotify", base_url=origin)
         self.assertIn(b'data-streaming-token="/spotify/player/token"', player.data)
@@ -390,7 +403,7 @@ class MyFlixTest(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 400)
         self.assertIn(b'id="spotify-error"', response.data)
-        self.assertIn(b'id="spotify-bottom-player" aria-label="Spotify playback" hidden', response.data)
+        self.assertIn(b'id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen hidden', response.data)
 
     def test_spotify_track_player_uses_validated_public_metadata_and_has_seek_control(self):
         track = "0VjIjW4GlUZAMYd2vXMi3b"
@@ -400,7 +413,9 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(f'data-start-details="/spotify/player/track/{track}"'.encode(), page.data)
         self.assertIn(b'id="spotify-progress" type="range"', page.data)
         self.assertIn(b'id="spotify-playback" class="spotify-play-toggle" type="button" aria-label="Play"', page.data)
-        self.assertIn(b'<footer id="spotify-bottom-player" aria-label="Spotify playback"\n', page.data)
+        self.assertIn(b'<section id="spotify-player-screen" role="dialog" aria-modal="true"', page.data)
+        for control in (b"spotify-previous", b"spotify-next", b"spotify-repeat", b"spotify-favourite"):
+            self.assertIn(b'id="' + control + b'"', page.data)
         with patch("myflix.spotify._spotify_json", return_value={
             "title": "Blinding Lights", "thumbnail_url": "https://example.com/image.jpg",
         }) as upstream:

@@ -1,7 +1,7 @@
 /* ES5: the Spotify iframe plays audio while MyFlix owns remote focus. */
 (function () {
   var origin = 'https://open.spotify.com';
-  var bar = document.getElementById('spotify-bottom-player');
+  var screen = document.getElementById('spotify-player-screen');
   var iframe = document.getElementById('spotify-embed');
   var button = document.getElementById('spotify-playback');
   var symbol = document.getElementById('spotify-play-symbol');
@@ -14,6 +14,12 @@
   var artwork = document.getElementById('spotify-now-artwork');
   var openTrack = document.getElementById('spotify-open-track');
   var playbackMode = document.getElementById('spotify-playback-mode');
+  var previous = document.getElementById('spotify-previous');
+  var next = document.getElementById('spotify-next');
+  var repeat = document.getElementById('spotify-repeat');
+  var favourite = document.getElementById('spotify-favourite');
+  var likedConnect = document.getElementById('spotify-liked-connect');
+  var csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
   var ready = false;
   var playing = false;
   var buffering = false;
@@ -28,8 +34,17 @@
   var full;
   var fullStarted = false;
   var loadingSelection = 0;
-  var tokenUrl = bar.getAttribute('data-streaming-token');
+  var tokenUrl = screen.getAttribute('data-streaming-token');
   var fullError = '';
+  var source;
+  var returnFocus;
+  var groupWindow;
+  var repeating = false;
+  var repeatPending = false;
+  var trackId;
+  var saved;
+  var favouriteVersion = 0;
+  var favouriteBusy = false;
 
   function send(command, seconds) {
     var message = {command: command};
@@ -57,6 +72,9 @@
   }
 
   function updatePlayback(state) {
+    var stoppedAtEnd = !full && repeating && !screen.hidden && playing && state.isPaused === true &&
+      duration && position + Date.now() - updatedAt >= duration - 1200 &&
+      (state.position === 0 || state.position >= duration - 1200);
     if (typeof state.isPaused === 'boolean') { playing = !state.isPaused; }
     buffering = state.isBuffering === true;
     button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -74,7 +92,11 @@
     updateProgress();
     if (playing && !buffering) {
       window.clearTimeout(playTimer);
-      status.textContent = fullError;
+      if (/^(Starting|Connecting to Spotify)/.test(status.textContent)) { status.textContent = fullError; }
+    }
+    if (stoppedAtEnd) {
+      send('seek', 0);
+      playback(true);
     }
   }
 
@@ -178,12 +200,93 @@
     }
   }
 
-  function start(embed, detailsUrl, label, play) {
+  function setFavourite(value) {
+    saved = value;
+    favourite.disabled = typeof value !== 'boolean';
+    favourite.setAttribute('aria-pressed', value === true ? 'true' : 'false');
+    favourite.setAttribute('aria-label', value === true ? 'Remove from Liked Songs' : 'Add to Liked Songs');
+    favourite.querySelector('span').textContent = value === true ? '\u2713' : '+';
+  }
+
+  function favouriteRequest(value) {
+    var version = ++favouriteVersion;
+    var request = new XMLHttpRequest();
+    var writing = typeof value === 'boolean';
+    request.open(writing ? 'POST' : 'GET', screen.getAttribute('data-saved-url').replace('TRACK_ID', trackId));
+    if (writing) {
+      request.setRequestHeader('Content-Type', 'application/json');
+      request.setRequestHeader('X-CSRF-Token', csrf);
+    }
+    favouriteBusy = true;
+    favourite.setAttribute('aria-busy', 'true');
+    if (!writing) { favourite.disabled = true; }
+    request.onloadend = function () {
+      if (version !== favouriteVersion) { return; }
+      favouriteBusy = false;
+      favourite.removeAttribute('aria-busy');
+      if (request.status === 200) {
+        setFavourite(JSON.parse(request.responseText).saved);
+        likedConnect.hidden = true;
+        if (writing) { status.textContent = saved ? 'Added to Liked Songs.' : 'Removed from Liked Songs.'; }
+      } else {
+        likedConnect.hidden = request.status !== 401 && request.status !== 403;
+        if (writing) {
+          setFavourite(saved);
+          status.textContent = likedConnect.hidden ? 'Couldn’t update Liked Songs.' : 'Reconnect Spotify to manage Liked Songs.';
+          if (likedConnect.hidden) { favouriteRequest(); }
+        }
+      }
+    };
+    request.send(writing ? JSON.stringify({saved: value}) : null);
+  }
+
+  function currentTrack(identity) {
+    if (trackId === identity) { return; }
+    trackId = identity;
+    favouriteVersion += 1;
+    favouriteBusy = false;
+    favourite.removeAttribute('aria-busy');
+    likedConnect.hidden = true;
+    setFavourite(null);
+    if (identity) { favouriteRequest(); }
+  }
+
+  function adjacent(direction) {
+    var rail = source && source.parentNode;
+    if (!rail || !rail.hasAttribute('data-rail') || spotifyUri(selected).indexOf('spotify:track:') !== 0) { return null; }
+    var tracks = rail.querySelectorAll('a[data-spotify-embed*="/embed/track/"]');
+    var index = Array.prototype.indexOf.call(tracks, source);
+    return index < 0 ? null : tracks[index + direction];
+  }
+
+  function updateSkips() {
+    previous.disabled = !adjacent(-1) && !(groupWindow && groupWindow.previous_tracks && groupWindow.previous_tracks.length);
+    next.disabled = !adjacent(1) && !(groupWindow && groupWindow.next_tracks && groupWindow.next_tracks.length);
+  }
+
+  function setRepeat(value) {
+    repeating = value;
+    repeat.setAttribute('aria-pressed', value ? 'true' : 'false');
+  }
+
+  function start(embed, detailsUrl, label, play, link) {
+    if (screen.hidden || !selected) {
+      returnFocus = link || document.activeElement;
+      screen.hidden = false;
+      document.body.classList.add('spotify-player-open');
+      button.focus();
+    }
+    source = link || null;
+    groupWindow = null;
     if (embed === selected) {
+      updateSkips();
       if (!playing && play) { playback(true); }
       return;
     }
     selected = embed;
+    updateSkips();
+    var uri = spotifyUri(embed).split(':');
+    currentTrack(uri[1] === 'track' ? uri[2] : '');
     var selection = ++loadingSelection;
     fullStarted = false;
     ready = false;
@@ -201,8 +304,6 @@
     artwork.hidden = true;
     artwork.removeAttribute('src');
     status.textContent = '';
-    bar.hidden = false;
-    document.body.classList.add('spotify-playing');
     window.clearTimeout(playTimer);
     window.clearTimeout(loadTimer);
     if (full) {
@@ -221,15 +322,62 @@
     details.send();
   }
 
+  function selectLink(link) {
+    var titleText = link.querySelector('strong');
+    start(link.getAttribute('data-spotify-embed'), link.getAttribute('data-spotify-details'),
+      titleText ? titleText.textContent : link.textContent.trim(), true, link);
+  }
+
+  previous.addEventListener('click', function () {
+    var link = adjacent(-1);
+    if (link) { selectLink(link); }
+    else if (full && groupWindow) { full.skip(-1); }
+    if (previous.disabled) { button.focus(); }
+  });
+  next.addEventListener('click', function () {
+    var link = adjacent(1);
+    if (link) { selectLink(link); }
+    else if (full && groupWindow) { full.skip(1); }
+    if (next.disabled) { button.focus(); }
+  });
+  repeat.addEventListener('click', function () {
+    if (repeatPending) { return; }
+    var enabled = !repeating;
+    if (!full) { setRepeat(enabled); return; }
+    repeatPending = true;
+    full.repeat(enabled, function (success) {
+      repeatPending = false;
+      if (success) { setRepeat(enabled); }
+      else { status.textContent = 'Spotify couldn’t set repeat. Start playback and try again.'; }
+    });
+  });
+  favourite.addEventListener('click', function () {
+    if (!favouriteBusy && typeof saved === 'boolean') { favouriteRequest(!saved); }
+  });
+
+  function closePlayer() {
+    if (screen.hidden) { return false; }
+    playOnReady = false;
+    playback(false);
+    playing = false;
+    screen.hidden = true;
+    document.body.classList.remove('spotify-player-open');
+    if (source && document.body.contains(source)) { source.focus(); }
+    else if (returnFocus && document.body.contains(returnFocus)) { returnFocus.focus(); }
+    else { window.MyFlixTV.restoreBrowseFocus(); }
+    return true;
+  }
+
+  document.getElementById('spotify-close').addEventListener('click', closePlayer);
+  window.MyFlixSpotifyPlayerBack = closePlayer;
+
   document.addEventListener('click', function (event) {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
     var link = event.target;
     while (link && link.tagName !== 'A') { link = link.parentNode; }
     if (!link || !link.hasAttribute('data-spotify-embed')) { return; }
     event.preventDefault();
-    var titleText = link.querySelector('strong');
-    start(link.getAttribute('data-spotify-embed'), link.getAttribute('data-spotify-details'),
-      titleText ? titleText.textContent : link.textContent.trim(), true);
+    selectLink(link);
   });
 
   window.setInterval(updateProgress, 500);
@@ -247,10 +395,16 @@
             images.length ? images[0].url : '');
           if (track.id) { openTrack.href = 'https://open.spotify.com/track/' + track.id; }
         }
+        currentTrack(track.id || '');
       }
+      groupWindow = uri.indexOf('spotify:track:') === 0 ? null : state.track_window;
+      updateSkips();
+      if (!repeatPending && typeof state.repeat_mode === 'number') { setRepeat(state.repeat_mode === 2); }
       updatePlayback({isPaused: state.paused, position: state.position, duration: state.duration});
     }, playerUnavailable, function (message) {
       full = null;
+      groupWindow = null;
+      if (selected) { updateSkips(); }
       fullError = message;
       playbackMode.textContent = 'Spotify preview';
       if (selected) {
@@ -261,9 +415,9 @@
     if (full) { playbackMode.textContent = 'Spotify Premium'; }
     else { fullError = 'Protected audio is unavailable in this browser.'; }
   }
-  var initial = bar.getAttribute('data-start-embed');
+  var initial = screen.getAttribute('data-start-embed');
   if (initial) {
-    start(initial, bar.getAttribute('data-start-details'), '', false);
-    if (window.history && history.replaceState) { history.replaceState(null, '', bar.getAttribute('data-return-url')); }
+    start(initial, screen.getAttribute('data-start-details'), '', false);
+    if (window.history && history.replaceState) { history.replaceState(null, '', screen.getAttribute('data-return-url')); }
   }
 }());

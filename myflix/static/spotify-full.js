@@ -8,6 +8,7 @@
     var pending;
     var command = 0;
     var starting = false;
+    var pauseAfterStart = false;
     var stopped = false;
     var connectTimer;
 
@@ -29,6 +30,19 @@
       unavailable(message);
     }
 
+    function remote(access, action, options, body) {
+      var query = '?device_id=' + encodeURIComponent(device) + options;
+      return window.fetch('https://api.spotify.com/v1/me/player/' + action + query, {
+        method: 'PUT',
+        headers: {'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json'},
+        body: body && JSON.stringify(body)
+      });
+    }
+
+    function pause() {
+      if (device) { player.pause().catch(function () { onStatus('Spotify couldn’t pause playback.'); }); }
+    }
+
     function playPending() {
       if (stopped || starting || !device || !pending) { return; }
       var uri = pending;
@@ -38,18 +52,19 @@
       var body = uri.indexOf('spotify:track:') === 0 ? {uris: [uri]} : {context_uri: uri};
       token().then(function (access) {
         if (generation !== command) { return; }
-        return window.fetch('https://api.spotify.com/v1/me/player/play?device_id=' + encodeURIComponent(device), {
-          method: 'PUT',
-          headers: {'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json'},
-          body: JSON.stringify(body)
-        }).then(function (response) {
+        return remote(access, 'play', '', body).then(function (response) {
           if (!response.ok) { throw new Error('Spotify couldn’t start full playback. Press Play to retry.'); }
         });
       }).then(function () {
         starting = false;
+        if (pauseAfterStart) {
+          pauseAfterStart = false;
+          pause();
+        }
         playPending();
       }, function (error) {
         starting = false;
+        pauseAfterStart = false;
         if (generation === command) {
           onStatus(error.message);
           pending = uri;
@@ -106,21 +121,37 @@
     return {
       play: function (uri) {
         command += 1;
+        pauseAfterStart = false;
         pending = uri;
         activate();
         onStatus(device ? 'Starting full playback…' : 'Connecting to Spotify…');
         playPending();
       },
       resume: function () {
+        pauseAfterStart = false;
         activate();
         if (pending) { playPending(); }
         else if (device) { player.resume().catch(function () { onStatus('Spotify couldn’t resume playback.'); }); }
       },
       pause: function () {
-        if (device) { player.pause().catch(function () { onStatus('Spotify couldn’t pause playback.'); }); }
+        command += 1;
+        pending = '';
+        pauseAfterStart = starting;
+        pause();
       },
       seek: function (milliseconds) {
         if (device) { player.seek(milliseconds).catch(function () { onStatus('Spotify couldn’t seek.'); }); }
+      },
+      skip: function (direction) {
+        if (!device) { return; }
+        var action = direction < 0 ? player.previousTrack() : player.nextTrack();
+        action.catch(function () { onStatus('Spotify couldn’t skip this track.'); });
+      },
+      repeat: function (enabled, complete) {
+        if (!device) { complete(false); return; }
+        token().then(function (access) {
+          return remote(access, 'repeat', '&state=' + (enabled ? 'track' : 'off'));
+        }).then(function (response) { complete(response.ok); }).catch(function () { complete(false); });
       }
     };
   };

@@ -419,6 +419,28 @@ def create_app(config=None):
         except SpotifyAuthError:
             return jsonify({}), 502
 
+    @app.route("/spotify/track/<identity>/saved", methods=["GET", "POST"])
+    def spotify_track_saved(identity):
+        if not re.fullmatch(r"[a-zA-Z0-9]{22}", identity):
+            abort(404)
+        _, grant = spotify_identity()
+        if not grant:
+            return jsonify(error="Sign in to edit Liked Songs."), 401
+        try:
+            if request.method == "POST":
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict) or type(data.get("saved")) is not bool:
+                    abort(400)
+                saved = data["saved"]
+                spotify_pairs.set_track_saved(grant, identity, saved)
+            else:
+                saved = spotify_pairs.track_saved(grant, identity)
+            return jsonify(saved=saved)
+        except SpotifyAuthError as error:
+            if error.status in (401, 403):
+                return jsonify(error="Reconnect Spotify to manage Liked Songs."), 403
+            return jsonify(error="Spotify couldn’t check or update Liked Songs."), 502
+
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()

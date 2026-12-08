@@ -44,7 +44,10 @@
   }
 
   window.MyFlixSpotifyBrowse = function (url) { return browse(url, true); };
-  window.addEventListener('popstate', function () { browse(location.href, false); });
+  window.addEventListener('popstate', function () {
+    if (window.MyFlixSpotifyPlayerBack) { window.MyFlixSpotifyPlayerBack(); }
+    browse(location.href, false);
+  });
   document.addEventListener('click', function (event) {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
     var link = event.target;

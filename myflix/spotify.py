@@ -24,7 +24,7 @@ class SpotifyAuthError(Exception):
 
 
 SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-collaborative",
-                  "user-read-recently-played", "user-library-read")
+                  "user-read-recently-played", "user-library-read", "user-library-modify")
 SPOTIFY_PLAYBACK_SCOPES = ("streaming", "user-read-email", "user-modify-playback-state")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
@@ -110,7 +110,7 @@ class SpotifyOAuth:
         return SpotifyTokens.from_response(response, refresh_token)
 
 
-def _spotify_json(host, path, *, form=None, token=None):
+def _spotify_json(host, path, *, form=None, token=None, method=None, response_type=dict):
     # Fixed hosts, TLS verification, and no redirect following for OAuth credentials.
     connection = HTTPSConnection(host, timeout=5)
     headers = {"Accept": "application/json"}
@@ -119,16 +119,18 @@ def _spotify_json(host, path, *, form=None, token=None):
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     try:
-        connection.request("POST" if form is not None else "GET", path,
+        connection.request(method or ("POST" if form is not None else "GET"), path,
                            urlencode(form) if form is not None else None, headers)
         with connection.getresponse() as response:
+            if response_type is None and response.status in (200, 204):
+                return None
             if response.status != 200:
                 raise SpotifyAuthError(response.status)
             raw = response.read(256 * 1024 + 1)
         if len(raw) > 256 * 1024:
             raise SpotifyAuthError()
         result = json.loads(raw)
-        if not isinstance(result, dict):
+        if not isinstance(result, response_type):
             raise SpotifyAuthError()
         return result
     except (OSError, ValueError, HTTPException) as error:
@@ -259,6 +261,13 @@ class SpotifyAccounts:
     def player_details(self, browser, kind, identity):
         return self.cached_player_details(browser, kind, identity, int(time.monotonic() // 90))
 
+    def track_saved(self, browser, identity):
+        return self._authorized(browser, _track_saved, identity)
+
+    def set_track_saved(self, browser, identity, saved):
+        self._authorized(browser, _set_track_saved, identity, saved)
+        self.cached_liked.cache_clear()
+
     def discover_weekly(self, browser):
         return self._authorized(browser, _find_discover_weekly)
 
@@ -350,6 +359,20 @@ def _track_details(token, identity):
     album = track.get("album")
     return {"title": _name(track.get("name")), "artists": _artist_names(track.get("artists")),
             "artwork": _artwork_url(album.get("images")) if isinstance(album, dict) else ""}
+
+
+def _track_saved(token, identity):
+    query = urlencode({"uris": f"spotify:track:{identity}"})
+    result = _spotify_json("api.spotify.com", "/v1/me/library/contains?" + query, token=token, response_type=list)
+    if len(result) != 1 or not isinstance(result[0], bool):
+        raise SpotifyAuthError()
+    return result[0]
+
+
+def _set_track_saved(token, identity, saved):
+    query = urlencode({"uris": f"spotify:track:{identity}"})
+    _spotify_json("api.spotify.com", "/v1/me/library?" + query, token=token,
+                  method="PUT" if saved else "DELETE", response_type=None)
 
 
 def _artist_names(artists):

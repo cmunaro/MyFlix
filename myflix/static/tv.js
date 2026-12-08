@@ -111,7 +111,8 @@
     });
   }
   function controls() {
-    return array(document.querySelectorAll('a,button,input,select,summary,video')).filter(function (el) {
+    var playbackScreen = document.querySelector('[data-playback-screen]:not([hidden])');
+    return array((playbackScreen || document).querySelectorAll('a,button,input,select,summary,video')).filter(function (el) {
       return !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.offsetWidth && el.offsetHeight;
     });
   }
@@ -120,10 +121,8 @@
     if (rail.hasAttribute('data-vertical-rail')) {
       var header = document.querySelector('.tv-header');
       var topEdge = header ? header.getBoundingClientRect().bottom + 8 : 8;
-      var footer = document.querySelector('#spotify-bottom-player:not([hidden])');
-      var bottomEdge = footer ? footer.getBoundingClientRect().top : window.innerHeight;
       var row = el.getBoundingClientRect();
-      if (row.top < topEdge || row.bottom > bottomEdge - 8) {
+      if (row.top < topEdge || row.bottom > window.innerHeight - 8) {
         window.scrollTo(0, Math.max(0, window.pageYOffset + row.top - topEdge));
       }
       return;
@@ -146,8 +145,7 @@
     }
   }
   function afterRails() {
-    return document.querySelector('[data-after-rails]:not([hidden])') ||
-      document.querySelector('#spotify-bottom-player:not([hidden]) button');
+    return document.querySelector('[data-after-rails]:not([hidden])');
   }
   function remember(el) {
     if (!el || !el.hasAttribute('data-card')) { return; }
@@ -197,6 +195,9 @@
       if (!back && (code < 37 || code > 40)) { return; }
     } else if (active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !(back && active.type === 'range')) { return; }
     if (back) {
+      if (window.MyFlixSpotifyPlayerBack && window.MyFlixSpotifyPlayerBack()) {
+        event.preventDefault(); return;
+      }
       if (adminPage) {
         var details = active && active.closest ? active.closest('details[open]') : null;
         if (details) { details.open = false; focus(details.querySelector('summary')); event.preventDefault(); return; }

@@ -3,11 +3,11 @@
 {% block title %}Spotify · MyFlix{% endblock %}
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
-{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='premium-player') }}" defer></script>
+{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='fullscreen-player') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='spotify.js', v='fullscreen-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
-<script src="{{ url_for('static', filename='spotify-browse.js', v='bottom-player') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify-browse.js', v='fullscreen-player') }}" defer></script>
 {% endblock %}
 {% block header_navigation %}
 <nav class="spotify-filters" aria-label="Browse Spotify" data-focus-row>
@@ -128,32 +128,49 @@
 {% endblock %}
 
 {% block footer %}
-<footer id="spotify-bottom-player" aria-label="Spotify playback"{% if not embed_url %} hidden{% endif %}
+<section id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen{% if not embed_url %} hidden{% endif %}
         {% if full_playback %}data-streaming-token="{{ url_for('spotify_playback_token') }}"{% endif %}
+        data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"
         data-start-embed="{{ embed_url }}" data-start-details="{{ player_details_url }}"
         data-return-url="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, _anchor=song_anchor) }}">
-  <div class="spotify-now-track">
+  <button id="spotify-close" class="button secondary" type="button">Back</button>
+  <div class="spotify-now-visual">
+    <span aria-hidden="true">♫</span>
     <img id="spotify-now-artwork" alt="" hidden>
-    <div><strong id="spotify-now-title">Spotify</strong><span id="spotify-now-artist" hidden></span></div>
   </div>
-  <button id="spotify-playback" class="spotify-play-toggle" type="button" aria-label="Play">
-    <span id="spotify-play-symbol" aria-hidden="true">▶</span>
-  </button>
-  <div class="spotify-progress">
-    <time id="spotify-elapsed">0:00</time>
-    <input id="spotify-progress" type="range" min="0" max="1" value="0" step="1" aria-label="Playback position" disabled>
-    <time id="spotify-duration">–:–</time>
-  </div>
-  <div class="spotify-player-feedback">
-    <span id="spotify-playback-mode">Spotify preview</span>
-    {% if spotify_https_origin %}
-    <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset) }}">Full playback</a>
-    {% elif not full_playback %}
-    <a class="spotify-full-link" href="{{ url_for('spotify_account', reconnect=1) }}">Enable full playback</a>
-    {% endif %}
-    <a id="spotify-open-track" target="_blank" rel="noopener noreferrer">Open in Spotify</a>
-    <span id="spotify-status" role="status"></span>
+  <div class="spotify-now-track">
+    <div class="spotify-now-title-block">
+      <h1 id="spotify-now-title">Spotify</h1>
+      <p id="spotify-now-artist" hidden></p>
+    </div>
+    <button id="spotify-favourite" type="button" aria-label="Add to Liked Songs" aria-pressed="false" disabled>
+      <span aria-hidden="true">+</span>
+    </button>
+    <div class="spotify-progress">
+      <time id="spotify-elapsed">0:00</time>
+      <input id="spotify-progress" type="range" min="0" max="1" value="0" step="1" aria-label="Playback position" disabled>
+      <time id="spotify-duration">–:–</time>
+    </div>
+    <div class="spotify-transport">
+      <button id="spotify-previous" type="button" aria-label="Previous song" disabled><span aria-hidden="true">❮❮</span></button>
+      <button id="spotify-playback" class="spotify-play-toggle" type="button" aria-label="Play">
+        <span id="spotify-play-symbol" aria-hidden="true">▶</span>
+      </button>
+      <button id="spotify-next" type="button" aria-label="Next song" disabled><span aria-hidden="true">❯❯</span></button>
+      <button id="spotify-repeat" type="button" aria-label="Repeat song" aria-pressed="false"><span aria-hidden="true">↻</span></button>
+    </div>
+    <div class="spotify-player-feedback">
+      <span id="spotify-playback-mode">Spotify preview</span>
+      {% if spotify_https_origin %}
+      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset) }}">Full playback</a>
+      {% elif not full_playback %}
+      <a class="spotify-full-link" href="{{ url_for('spotify_account', reconnect=1) }}">Enable full playback</a>
+      {% endif %}
+      <a id="spotify-liked-connect" href="{{ url_for('spotify_account', reconnect=1) }}" hidden>Reconnect Spotify</a>
+      <a id="spotify-open-track" target="_blank" rel="noopener noreferrer">Open in Spotify</a>
+    </div>
+    <p id="spotify-status" role="status"></p>
   </div>
   <iframe id="spotify-embed" title="Spotify playback engine" width="456" height="152" tabindex="-1" aria-hidden="true" allow="autoplay; encrypted-media"></iframe>
-</footer>
+</section>
 {% endblock %}
