@@ -122,50 +122,55 @@ class SpotifyRelay:
                         "-i", self.certificate], env=env, check=True, timeout=5)
 
     def _run(self, playback):
-        pulse = browser = None
+        pulse = browser = runtime = None
         try:
             self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix="myflix-spotify-") as runtime:
-                socket = Path(runtime) / "pulse"
-                env = {**os.environ, "HOME": str(self.home), "XDG_RUNTIME_DIR": runtime,
-                       "PULSE_SERVER": f"unix:{socket}", "PULSE_SINK": "myflix_spotify"}
-                self._trust_certificate(env)
-                pulse = subprocess.Popen([self.tools["pulseaudio"], "-n", "--daemonize=no", "--exit-idle-time=-1",
-                                          f"--load=module-native-protocol-unix socket={socket}",
-                                          "--load=module-null-sink sink_name=myflix_spotify"], env=env)
-                for _ in range(60):
-                    if playback.stopped.is_set():
-                        return
-                    if socket.exists():
-                        break
-                    if pulse.poll() is not None:
-                        raise RuntimeError("The Spotify audio sink exited")
-                    time.sleep(.1)
-                else:
-                    raise RuntimeError("The Spotify audio sink did not start")
+            runtime = tempfile.TemporaryDirectory(prefix="myflix-spotify-")
+            pulse_runtime = Path(runtime.name) / "pulse"
+            pulse_runtime.mkdir(mode=0o700)
+            socket = pulse_runtime / "native"
+            env = {**os.environ, "HOME": str(self.home), "XDG_RUNTIME_DIR": runtime.name,
+                   "PULSE_RUNTIME_PATH": str(pulse_runtime), "PULSE_SERVER": f"unix:{socket}",
+                   "PULSE_SINK": "myflix_spotify"}
+            self._trust_certificate(env)
+            pulse = subprocess.Popen([self.tools["pulseaudio"], "-n", "--daemonize=no", "--exit-idle-time=-1",
+                                      f"--load=module-native-protocol-unix socket={socket}",
+                                      "--load=module-null-sink sink_name=myflix_spotify"], env=env)
+            for _ in range(60):
+                if playback.stopped.is_set():
+                    return
+                if socket.is_socket():
+                    break
+                if pulse.poll() is not None:
+                    raise RuntimeError("The Spotify audio sink exited")
+                time.sleep(.1)
+            else:
+                raise RuntimeError("The Spotify audio sink did not start")
+            with self.lock:
+                playback.audio_env = env
+                self.lock.notify_all()
+            browser = subprocess.Popen([
+                self.tools["chromium"], "--headless=new", "--disable-gpu", "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check",
+                "--autoplay-policy=no-user-gesture-required", f"--user-data-dir={self.home / 'browser'}",
+                self.receiver_url + "#" + playback.receiver,
+            ], env=env, start_new_session=True)
+            self.logger.info("Started the Spotify Pi receiver")
+            while not playback.stopped.wait(1):
                 with self.lock:
-                    playback.audio_env = env
-                    self.lock.notify_all()
-                browser = subprocess.Popen([
-                    self.tools["chromium"], "--headless=new", "--disable-gpu", "--disable-setuid-sandbox",
-                    "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check",
-                    "--autoplay-policy=no-user-gesture-required", f"--user-data-dir={self.home / 'browser'}",
-                    self.receiver_url + "#" + playback.receiver,
-                ], env=env, start_new_session=True)
-                self.logger.info("Started the Spotify Pi receiver")
-                while not playback.stopped.wait(1):
-                    with self.lock:
-                        idle = time.monotonic() - playback.last_seen > 45
-                    if idle:
-                        break
-                    if browser.poll() is not None or pulse.poll() is not None:
-                        raise RuntimeError("The Pi Spotify player exited")
+                    idle = time.monotonic() - playback.last_seen > 45
+                if idle:
+                    break
+                if browser.poll() is not None or pulse.poll() is not None:
+                    raise RuntimeError("The Pi Spotify player exited")
         except (OSError, RuntimeError, subprocess.SubprocessError):
             self.logger.exception("Spotify relay failed to start or stopped unexpectedly")
         finally:
             playback.stopped.set()
             for process in (browser, pulse):
                 self._terminate(process)
+            if runtime:
+                runtime.cleanup()
             with self.lock:
                 self.playback = None
                 self.lock.notify_all()
