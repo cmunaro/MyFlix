@@ -343,6 +343,15 @@ class MyFlixTest(unittest.TestCase):
                                json=["0 select-ready", "2030 poll playing,1500,180000,ready,track"])
         self.assertEqual(response.status_code, 204)
         self.assertIn("2030 poll playing,1500,180000,ready,track", logs.output[0])
+        sdk_error = {"sdk_event": "playback_error", "error": {"message": "Playback error",
+                     "stack": "Error\n    at player", "cause": {"code": 17}}}
+        self.assertEqual(tv.post(diagnostics, base_url=origin, json=sdk_error).status_code, 403)
+        with self.assertLogs("myflix.app", level="INFO") as logs:
+            response = tv.post(diagnostics, base_url=origin, headers=csrf, json=sdk_error)
+        self.assertEqual(response.status_code, 204)
+        self.assertIn('Spotify SDK playback_error:', logs.output[0])
+        self.assertIn('"stack": "Error\\n    at player"', logs.output[0])
+        self.assertIn('"cause": {"code": 17}', logs.output[0])
         favourite = "/spotify/track/0VjIjW4GlUZAMYd2vXMi3b/saved"
         self.assertEqual(phone.get(favourite, base_url=origin).status_code, 401)
         self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": True}).status_code, 403)

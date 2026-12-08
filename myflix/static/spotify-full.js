@@ -22,6 +22,8 @@
     var recovering = false;
     var expectedTrack = '';
     var diagnostics = /(?:^|[?&])diagnose=1(?:&|$)/.test(window.location.search);
+    var logErrors = diagnostics || /\bVIDAA\b/i.test(navigator.userAgent);
+    var diagnosticsUrl = tokenUrl.replace(/\/token$/, '/diagnostics');
     var trace;
     var traceStart;
     var traceTimer;
@@ -45,11 +47,51 @@
       if (!trace || !trace.length) { return; }
       var events = trace;
       trace = null;
-      window.fetch(tokenUrl.replace(/\/token$/, '/diagnostics'), {
+      window.fetch(diagnosticsUrl, {
         method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
         body: JSON.stringify(events)
       }).catch(function () {});
+    }
+
+    function logSDKError(event, error) {
+      if (!logErrors) { return; }
+      var seen = [];
+      var body;
+      try {
+        body = JSON.stringify({sdk_event: event, error: error === undefined ? null : error}, function (key, value) {
+          if (/authorization|cookie|password|token|secret|credential/i.test(key)) { return '[Redacted]'; }
+          if (typeof value === 'string') {
+            return value.replace(/\bBearer\s+[^\s,;"']+/gi, 'Bearer [Redacted]')
+              .replace(/([?&](?:access_token|refresh_token|client_secret|code)=)[^&\s]+/gi, '$1[Redacted]');
+          }
+          if (!value || typeof value !== 'object') { return value; }
+          if (seen.indexOf(value) !== -1) { return '[Repeated reference]'; }
+          seen.push(value);
+          if (Array.isArray(value)) { return value; }
+          var fields = Object.create(null);
+          Object.getOwnPropertyNames(value).forEach(function (name) {
+            var property = Object.getOwnPropertyDescriptor(value, name);
+            if ('value' in property) { fields[name] = property.value; }
+            else if (name === 'stack' && value instanceof Error) { fields[name] = value.stack; }
+            else { fields[name] = '[Accessor]'; }
+          });
+          if (value instanceof Error && !('name' in fields)) { fields.name = value.name; }
+          return fields;
+        });
+        if (body.length > 5000) {
+          body = JSON.stringify({sdk_event: event, error: {truncated: true, snapshot: body.slice(0, 2000)}});
+        }
+      } catch (failure) {
+        body = JSON.stringify({sdk_event: event, error: {serialization_failed: true}});
+      }
+      try {
+        var request = new XMLHttpRequest();
+        request.open('POST', diagnosticsUrl);
+        request.setRequestHeader('Content-Type', 'application/json');
+        request.setRequestHeader('X-CSRF-Token', csrf);
+        request.send(body);
+      } catch (failure) { /* Diagnostics must not interrupt playback. */ }
     }
 
     function startTrace(event) {
@@ -231,19 +273,23 @@
         if (monitoring) { checkPlayback(state); }
         else { onState(state); }
       });
-      player.addListener('initialization_error', function () {
+      player.addListener('initialization_error', function (error) {
+        logSDKError('initialization_error', error);
         record('error-initialization');
         stop('Protected Spotify audio is unavailable in this browser.');
       });
-      player.addListener('authentication_error', function () {
+      player.addListener('authentication_error', function (error) {
+        logSDKError('authentication_error', error);
         record('error-authentication');
         stop('Reconnect Spotify to enable Premium playback.');
       });
-      player.addListener('account_error', function () {
+      player.addListener('account_error', function (error) {
+        logSDKError('account_error', error);
         record('error-account');
         stop('Spotify requires Premium for full playback.');
       });
       player.addListener('playback_error', function (error) {
+        logSDKError('playback_error', error);
         var message = error && error.message || '';
         record(/widevine|drm|license|encrypt/i.test(message) ? 'error-protected-audio' :
           /network|connect/i.test(message) ? 'error-network' : 'error-playback');
@@ -253,7 +299,8 @@
           samplePlayback();
         }
       });
-      player.addListener('autoplay_failed', function () {
+      player.addListener('autoplay_failed', function (error) {
+        logSDKError('autoplay_failed', error);
         record('error-autoplay');
         if (monitoring) { interrupt('Press Play to start full playback.'); }
       });

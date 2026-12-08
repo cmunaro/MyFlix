@@ -1,4 +1,5 @@
 import hmac
+import json
 import math
 import os
 import re
@@ -274,9 +275,22 @@ def create_app(config=None):
         _, grant = spotify_identity()
         if not grant or not spotify_pairs.full_playback(grant):
             abort(403)
-        if not request.content_length or request.content_length > 4096:
+        if not request.content_length or request.content_length > 16384:
             abort(400)
-        events = request.get_json(silent=True)
+        try:
+            events = request.get_json(silent=True)
+        except RecursionError:
+            abort(400)
+        if isinstance(events, dict):
+            sdk_event = events.get("sdk_event")
+            if events.keys() != {"sdk_event", "error"} or sdk_event not in (
+                "initialization_error", "authentication_error", "account_error", "playback_error", "autoplay_failed"
+            ):
+                abort(400)
+            app.logger.info("Spotify SDK %s: %s", sdk_event, json.dumps(events["error"]))
+            return "", 204
+        if request.content_length > 4096:
+            abort(400)
         if not isinstance(events, list) or not 1 <= len(events) <= 24 or not all(
             isinstance(event, str) and re.fullmatch(r"[a-z0-9 ,:-]{1,90}", event) for event in events
         ):
