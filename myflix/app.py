@@ -25,7 +25,7 @@ from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
-    BROWSE_SHELVES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
+    BROWSE_SHELVES, RELEASE_PAGE_SIZE, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, home_quick_picks, public_playlist_header,
 )
 from .vibravid import VibraVid, VibraVidError
@@ -355,6 +355,8 @@ def create_app(config=None):
         playlist = playlist if not collection and re.fullmatch(r"[a-zA-Z0-9]{22}", playlist) else None
         artist = request.args.get("artist", "")
         artist = artist if not (collection or playlist) and re.fullmatch(r"[a-zA-Z0-9]{22}", artist) else None
+        release = request.args.get("release", "")
+        release = release if artist and re.fullmatch(r"[a-zA-Z0-9]{22}", release) else None
         offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
         embed_url = ""
         error = ""
@@ -377,7 +379,7 @@ def create_app(config=None):
         reconnect = bool(name and not grant)
         tracks, more_tracks, collection_consent = (), False, False
         list_title, list_artwork = "", ""
-        artist_release = ""
+        releases, more_releases = (), False
         if collection == "liked" and not embed_url:
             list_title = "Liked Songs"
             if not grant:
@@ -424,19 +426,22 @@ def create_app(config=None):
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this playlist’s songs. Try again."
         elif artist and not embed_url:
-            list_title = "Spotify artist"
+            list_title = "Spotify release" if release else "Spotify artist"
             if not grant:
                 browse_notice = "Sign in to browse this artist’s songs."
                 collection_consent = True
             else:
                 try:
-                    list_title, list_artwork, artist_release, tracks, more_tracks = (
-                        spotify_pairs.artist_tracks(grant, artist, offset)
-                    )
-                    if not tracks:
-                        browse_notice = "Spotify returned no songs by this artist on this page."
+                    if release:
+                        list_title, list_artwork, tracks = spotify_pairs.release_tracks(grant, release)
+                    else:
+                        list_title, list_artwork, tracks, releases, more_releases = (
+                            spotify_pairs.artist_catalog(grant, artist, offset)
+                        )
+                    if not tracks and not releases:
+                        browse_notice = "Spotify returned no songs or releases on this page."
                 except SpotifyAuthError:
-                    browse_notice = "Spotify couldn’t load this artist’s songs. You can still open the artist player."
+                    browse_notice = "Spotify couldn’t load this release." if release else "Spotify couldn’t load this artist’s catalog."
         elif grant and not embed_url and category != "album":
             try:
                 personal_shelves, discover, suggestions, unavailable = spotify_pairs.home(grant)
@@ -457,7 +462,8 @@ def create_app(config=None):
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
-            artist_release=artist_release, track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE,
+            release=release, releases=releases, more_releases=more_releases, release_page_size=RELEASE_PAGE_SIZE,
+            track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE,
             collection_consent=collection_consent,
         ), 400 if error else 200
 

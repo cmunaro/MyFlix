@@ -214,7 +214,9 @@
         if (code === 38) {
           focus(cards[index - 1] || document.querySelector('[data-initial-focus]') || document.querySelector('[data-tv-back]'));
         } else if (code === 40) {
-          focus(cards[index + 1] || document.querySelector('[data-after-rails]'));
+          var followingRail = rails[rails.indexOf(rail) + 1];
+          focus(cards[index + 1] || (followingRail && followingRail.querySelector('[data-card]')) ||
+            document.querySelector('[data-after-rails]'));
         }
       } else if (code === 37 || code === 39) {
         focus(cards[index + (code === 37 ? -1 : 1)]);

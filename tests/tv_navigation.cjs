@@ -30,7 +30,7 @@ function screen(storage = {}, height = 900, options = {}) {
   const header = element();
   const afterRails = options.afterRails ? element() : null;
   const location = {pathname: options.pathname || '/', search: options.search || ''};
-  const rails = [0, 1].map((row) => {
+  const rails = (options.singleRail ? [0] : [0, 1]).map((row) => {
     const rail = element({'aria-label': row === 0 ? 'Continue watching' : 'Season 1'}); rail.offsetLeft = 0; rail.clientWidth = 600; rail.scrollLeft = 0;
     if (options.vertical && row === 0) rail.setAttribute('data-vertical-rail', '');
     rail.scrollWidth = row === 0 ? 2400 : 1200;
@@ -100,7 +100,7 @@ assert.equal(spotifyBrowse.document.activeElement, spotifyBrowse.afterRails, 'Do
 const spotifyPlayer = screen({}, 900, {pathname: '/spotify', search: '?link=track', backHref: '/spotify'});
 spotifyPlayer.key(461);
 assert.equal(spotifyPlayer.location.href, '/spotify', 'Back from the Spotify player returns to Spotify browsing');
-const trackOptions = {pathname: '/spotify', search: '?collection=liked', afterRails: true, vertical: true, pointer: true};
+const trackOptions = {pathname: '/spotify', search: '?collection=liked', afterRails: true, vertical: true, pointer: true, singleRail: true};
 const tracks = screen({}, 900, trackOptions);
 const trackRows = tracks.rails[0].cards;
 assert.equal(tracks.rails[0].parentNode.buttons.length, 0, 'vertical track lists have no shelf arrows');
@@ -118,6 +118,13 @@ assert.equal(tracks.document.activeElement, tracks.hero, 'Up from the first song
 trackRows[trackRows.length - 1].focus();
 tracks.key(40);
 assert.equal(tracks.document.activeElement, tracks.afterRails, 'Down from the final song reaches pagination');
+const artist = screen({}, 900, {pathname: '/spotify', search: '?artist=artist', vertical: true});
+const lastSong = artist.rails[0].cards.at(-1);
+lastSong.focus();
+artist.key(40);
+assert.equal(artist.document.activeElement, artist.rails[1].cards[0], 'Down from the final popular song enters discography');
+artist.key(38);
+assert.equal(artist.document.activeElement, lastSong, 'Up from discography returns to the last focused song');
 const discovery = screen();
 discovery.rails[0].cards[0].setAttribute('data-discovery', '');
 discovery.rails[0].cards[0].setAttribute('data-media-id', 'discover-tv-7');
