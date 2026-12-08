@@ -1,6 +1,6 @@
 /* Spotify Web Playback SDK runs only on the trusted HTTPS player origin. */
 (function () {
-  window.MyFlixSpotifyFull = function (tokenUrl, onState, onStatus, unavailable, report) {
+  window.MyFlixSpotifyFull = function (tokenUrl, onState, onStatus, unavailable, report, receiver) {
     if (!window.isSecureContext || !window.fetch || !navigator.requestMediaKeySystemAccess) { return null; }
     var csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
     var player;
@@ -105,8 +105,10 @@
     }
 
     function token() {
+      var headers = {'X-CSRF-Token': csrf};
+      if (receiver) { headers['X-Spotify-Receiver'] = receiver; }
       return window.fetch(tokenUrl, {
-        method: 'POST', credentials: 'same-origin', headers: {'X-CSRF-Token': csrf}
+        method: 'POST', credentials: 'same-origin', headers: headers
       }).then(function (response) {
         if (!response.ok) { throw new Error('Reconnect Spotify to enable Premium playback.'); }
         return response.json();

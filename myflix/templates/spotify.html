@@ -3,8 +3,9 @@
 {% block title %}Spotify · MyFlix{% endblock %}
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
-{% if full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='sdk-error-details') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='playback-trace') }}" defer></script>
+{% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay.js') }}" defer></script>
+{% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='pi-relay') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='spotify.js', v='pi-relay') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='tv-playback-start') }}" defer></script>
@@ -129,7 +130,9 @@
 
 {% block footer %}
 <section id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen{% if not embed_url %} hidden{% endif %}
-        {% if full_playback %}data-streaming-token="{{ url_for('spotify_playback_token') }}"{% endif %}
+        {% if relay_ticket %}data-relay-control="{{ url_for('spotify_relay_control', ticket=relay_ticket) }}"
+        data-relay-audio="{{ url_for('spotify_relay_audio', ticket=relay_ticket, epoch=0) }}"
+        {% elif full_playback %}data-streaming-token="{{ url_for('spotify_playback_token') }}"{% endif %}
         {% if full_playback and request.args.get('diagnose') == '1' %}data-diagnostics-url="{{ url_for('spotify_playback_diagnostics') }}"{% endif %}
         data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"
         data-start-embed="{{ embed_url }}" data-start-details="{{ player_details_url }}"
@@ -173,5 +176,6 @@
     <p id="spotify-status" role="status"></p>
   </div>
   <iframe id="spotify-embed" title="Spotify playback engine" width="456" height="152" tabindex="-1" aria-hidden="true" allow="autoplay; encrypted-media"></iframe>
+  {% if relay_ticket %}<audio id="spotify-relay-audio" preload="none"></audio>{% endif %}
 </section>
 {% endblock %}

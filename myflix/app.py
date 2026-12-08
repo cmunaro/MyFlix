@@ -30,6 +30,7 @@ from .spotify import (
     BROWSE_SHELVES, RELEASE_PAGE_SIZE, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, home_quick_picks, public_playlist_header,
 )
+from .spotify_relay import RelayBusy, SpotifyRelay
 from .vibravid import VibraVid, VibraVidError
 
 
@@ -51,6 +52,7 @@ def create_app(config=None):
                       SPOTIFY_CLIENT_ID=os.environ.get("SPOTIFY_CLIENT_ID", ""),
                       SPOTIFY_REDIRECT_URI=os.environ.get("SPOTIFY_REDIRECT_URI", ""),
                       SPOTIFY_LAN_CA_FILE=os.environ.get("SPOTIFY_LAN_CA_FILE", ""),
+                      SPOTIFY_PI_RELAY=os.environ.get("SPOTIFY_PI_RELAY") == "1",
                       MAX_CONTENT_LENGTH=16 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
     if config:
@@ -75,6 +77,14 @@ def create_app(config=None):
         app.logger.warning("Invalid SPOTIFY_REDIRECT_URI. Spotify sign-in is unavailable.")
         spotify_oauth = None
     spotify_pairs = SpotifyAccounts(database, spotify_oauth)
+    relay = None
+    if spotify_oauth and app.config["SPOTIFY_PI_RELAY"]:
+        candidate = SpotifyRelay(Path(database).parent, spotify_oauth.origin + "/spotify/player/receiver",
+                                 app.config["SPOTIFY_LAN_CA_FILE"], app.logger)
+        if candidate.available:
+            relay = app.extensions["spotify_relay"] = candidate
+        else:
+            app.logger.warning("Spotify Pi relay needs Chromium, PulseAudio, LAME, certutil and the LAN CA")
     spotify_qrencode = shutil.which("qrencode")
     if spotify_oauth:
         spotify_scope = spotify_oauth.client_id + "/" + spotify_oauth.origin
@@ -133,14 +143,14 @@ def create_app(config=None):
             response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; media-src 'self'; img-src 'self' https://simkl.in; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'self'"
             # YouTube embeds require an origin referrer, including on a LAN origin.
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        elif request.endpoint == "spotify":
+        elif request.endpoint in ("spotify", "spotify_relay_receiver"):
             if spotify_playback_origin():
                 response.headers["Content-Security-Policy"] = (
                     "default-src 'self'; style-src 'self'; script-src 'self' https://sdk.scdn.co; "
                     "img-src 'self' https://*.scdn.co https://*.spotifycdn.com; "
                     "frame-src https://open.spotify.com https://sdk.scdn.co; "
                     "connect-src 'self' https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; "
-                    "media-src blob: https://*.scdn.co https://*.spotifycdn.com https://*.spotify.com; "
+                    "media-src 'self' blob: https://*.scdn.co https://*.spotifycdn.com https://*.spotify.com; "
                     "frame-ancestors 'none'; form-action 'self'"
                 )
             else:
@@ -262,6 +272,83 @@ def create_app(config=None):
     def spotify_playback_origin():
         return bool(spotify_oauth and request.is_secure and request.host_url.rstrip("/") == spotify_oauth.origin)
 
+    def relay_secret():
+        secret = request.headers.get("X-Spotify-Receiver", "")
+        return secret if re.fullmatch(r"[a-zA-Z0-9_-]{43}", secret) else ""
+
+    def relay_browser():
+        return hmac.digest(app.secret_key.encode(), session["csrf"].encode(), "sha256").hex()
+
+    def relay_owner(ticket):
+        if not relay or not spotify_playback_origin():
+            abort(404)
+        _, grant = spotify_identity()
+        if not grant or not spotify_pairs.full_playback(grant):
+            abort(401)
+        try:
+            owner = relay_ticket_signer.loads(ticket, max_age=4 * 60 * 60)
+        except BadSignature:
+            abort(403)
+        if not isinstance(owner, dict) or owner.get("browser") != relay_browser():
+            abort(403)
+        return grant
+
+    if relay:
+        relay_ticket_signer = URLSafeTimedSerializer(app.secret_key, salt="spotify-relay")
+
+    @app.get("/spotify/player/receiver")
+    def spotify_relay_receiver():
+        if not relay or not spotify_playback_origin():
+            abort(404)
+        return render_template("spotify_receiver.html")
+
+    @app.post("/spotify/player/receiver")
+    def spotify_relay_exchange():
+        if not relay or not spotify_playback_origin():
+            abort(404)
+        updates = request.get_json(silent=True)
+        if not isinstance(updates, dict) or set(updates) - {"state", "message", "halted", "recovering", "epoch", "fatal"}:
+            abort(400)
+        commands = relay.exchange(relay_secret(), updates)
+        if commands is None:
+            abort(403)
+        return jsonify(commands=commands)
+
+    @app.route("/spotify/player/relay/<ticket>", methods=("GET", "POST"))
+    def spotify_relay_control(ticket):
+        grant = relay_owner(ticket)
+        if request.method == "GET":
+            return jsonify(relay.status(grant, ticket))
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or type(body.get("epoch")) is not int or not 0 <= body["epoch"] <= 2**31 - 1:
+            abort(400)
+        action, value = body.get("action"), body.get("value")
+        valid = (action in ("resume", "pause", "close") and value is None or
+                 action == "play" and isinstance(value, str) and
+                 re.fullmatch(r"spotify:(?:track|album|playlist|artist):[a-zA-Z0-9]{22}", value) or
+                 action == "seek" and type(value) is int and 0 <= value <= 24 * 60 * 60 * 1000 or
+                 action == "skip" and type(value) is int and value in (-1, 1) or
+                 action == "repeat" and type(value) is bool)
+        if not valid:
+            abort(400)
+        try:
+            relay.control(grant, ticket, action, value, body["epoch"])
+        except RelayBusy:
+            abort(409)
+        return "", 204
+
+    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.mp3")
+    def spotify_relay_audio(ticket, epoch):
+        if not relay or not spotify_playback_origin():
+            abort(404)
+        # The TV's native media request can omit the browser's session cookie.
+        # Only the unguessable ticket of an active, authenticated relay can yield audio.
+        try:
+            relay_ticket_signer.loads(ticket, max_age=4 * 60 * 60)
+        except BadSignature:
+            abort(404)
+        return Response(relay.audio(ticket, epoch), mimetype="audio/mpeg")
+
     @app.get("/widevine-test")
     def widevine_test():
         return render_template("widevine_test.html")
@@ -285,6 +372,8 @@ def create_app(config=None):
         if not spotify_playback_origin():
             abort(403)
         _, grant = spotify_identity()
+        if not grant and relay and request.headers.get("X-Spotify-Receiver"):
+            grant = relay.receiver_grant(relay_secret())
         if not grant:
             abort(401)
         try:
@@ -438,6 +527,8 @@ def create_app(config=None):
     def spotify_sign_out():
         _, grant = spotify_identity()
         if grant:
+            if relay:
+                relay.stop(grant)
             spotify_pairs.disconnect(grant)
         clear_spotify_pair()
         response = redirect(url_for("spotify"), code=303)
@@ -534,6 +625,8 @@ def create_app(config=None):
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
         name, grant = spotify_identity()
         full_playback = spotify_playback_origin() and grant and spotify_pairs.full_playback(grant)
+        relay_ticket = (relay_ticket_signer.dumps({"browser": relay_browser(), "nonce": secrets.token_urlsafe(18)})
+                        if relay and full_playback and "vidaa" in request.user_agent.string.lower() else "")
         personal_shelves = ()
         discover, suggestions = None, ()
         browse_notice = ""
@@ -621,7 +714,7 @@ def create_app(config=None):
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
             player_details_url=player_details_url,
-            full_playback=full_playback,
+            full_playback=full_playback, relay_ticket=relay_ticket,
             spotify_https_origin=spotify_oauth.origin if spotify_oauth and not spotify_playback_origin() else "",
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,

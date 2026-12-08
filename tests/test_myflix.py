@@ -301,10 +301,11 @@ class MyFlixTest(unittest.TestCase):
 
     def test_spotify_secure_pairing_grants_browser_playback_token(self):
         origin = "https://192.168.1.38:8443"
-        with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"):
+        with patch("myflix.app.shutil.which", return_value="/usr/bin/qrencode"), \
+                patch("myflix.app.SpotifyRelay.available", True):
             app = create_app({
                 "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
-                "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
+                "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback", "SPOTIFY_PI_RELAY": True,
             })
         tv, phone = app.test_client(), app.test_client()
         start = tv.get("/spotify/account?reconnect=1", base_url=origin)
@@ -368,10 +369,36 @@ class MyFlixTest(unittest.TestCase):
         with patch("myflix.spotify.SpotifyAccounts.home", return_value=((), None, (), False)):
             player = tv.get("/spotify", base_url=origin)
             trace_player = tv.get("/spotify?diagnose=1", base_url=origin)
+            relay_player = tv.get("/spotify", base_url=origin, headers={"User-Agent": "VIDAA/4.0"})
         self.assertIn(b'data-streaming-token="/spotify/player/token"', player.data)
         self.assertNotIn(b'data-diagnostics-url=', player.data)
         self.assertIn(b'data-diagnostics-url="/spotify/player/diagnostics"', trace_player.data)
         self.assertIn("script-src 'self' https://sdk.scdn.co;", player.headers["Content-Security-Policy"])
+        self.assertNotIn(b'data-streaming-token=', relay_player.data)
+        control = relay_player.data.split(b'data-relay-control="', 1)[1].split(b'"', 1)[0].decode()
+        audio = relay_player.data.split(b'data-relay-audio="', 1)[1].split(b'"', 1)[0].decode()
+        relay = app.extensions["spotify_relay"]
+        command = {"action": "play", "value": "spotify:track:0VjIjW4GlUZAMYd2vXMi3b", "epoch": 0}
+        self.assertEqual(tv.post(control, base_url=origin, json=command).status_code, 403)
+        self.assertEqual(phone.get(control, base_url=origin).status_code, 401)
+        with patch.object(relay, "_run"):
+            self.assertEqual(tv.post(control, base_url=origin, headers=csrf, json=command).status_code, 204)
+        receiver = app.test_client()
+        self.assertEqual(receiver.get("/spotify/player/receiver", base_url=origin).status_code, 200)
+        with receiver.session_transaction(base_url=origin) as browser:
+            headers = {"X-CSRF-Token": browser["csrf"]}
+        self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
+                                       json={}).status_code, 403)
+        headers["X-Spotify-Receiver"] = relay.playback.receiver
+        self.assertEqual(receiver.post("/spotify/player/token", base_url=origin,
+                                       headers=headers).json, {"access_token": "sdk-token"})
+        self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
+                                       json={"epoch": 0}).json, {"commands": [command]})
+        with patch.object(relay, "audio", return_value=(b"test audio",)):
+            self.assertEqual(phone.get(audio, base_url=origin).data, b"test audio")
+        self.assertEqual(phone.get(audio.replace("0.mp3", "bad.mp3"), base_url=origin).status_code, 404)
+        self.assertEqual(tv.post("/spotify/sign-out", base_url=origin, headers=csrf).status_code, 303)
+        self.assertIsNone(relay.receiver_grant(relay.playback.receiver))
 
     def test_widevine_test_can_run_independently_of_spotify(self):
         origin = "https://192.168.1.38:8443"

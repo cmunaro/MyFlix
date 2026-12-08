@@ -59,6 +59,8 @@ def main():
         pass
     finally:
         stop.set()
+        if relay := app.extensions.get("spotify_relay"):
+            relay.stop()
         if credits_worker is not None:
             credits_worker.join(timeout=5)
         engine.close()
