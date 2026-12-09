@@ -351,8 +351,8 @@ def create_app(config=None):
             spotify_pairs.remember_relay(grant)
         return "", 204
 
-    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.<any(mp3,pcm):format>")
-    def spotify_relay_audio(ticket, epoch, format):
+    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.mp3")
+    def spotify_relay_audio(ticket, epoch):
         if not relay or not spotify_playback_origin():
             abort(404)
         # The TV's native media request can omit the browser's session cookie.
@@ -361,8 +361,6 @@ def create_app(config=None):
             relay_ticket_signer.loads(ticket, max_age=4 * 60 * 60)
         except BadSignature:
             abort(404)
-        if format == "pcm":
-            return Response(relay.audio(ticket, epoch, pcm=True), mimetype="application/octet-stream")
         return Response(relay.audio(ticket, epoch), mimetype="audio/mpeg")
 
     @app.get("/widevine-test")

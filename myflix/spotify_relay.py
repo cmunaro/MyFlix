@@ -280,15 +280,15 @@ class SpotifyRelay:
                 process.kill()
                 process.wait()
 
-    def audio(self, ticket, epoch, pcm=False):
+    def audio(self, ticket, epoch):
         if not self.stream_requests.acquire(blocking=False):
             return
         try:
-            yield from self._audio(ticket, epoch, pcm)
+            yield from self._audio(ticket, epoch)
         finally:
             self.stream_requests.release()
 
-    def _audio(self, ticket, epoch, pcm):
+    def _audio(self, ticket, epoch):
         started = time.monotonic()
         with self.lock:
             def available():
@@ -332,19 +332,6 @@ class SpotifyRelay:
                 if current():
                     self.logger.info("Spotify Pi receiver produced no audio before the stream deadline")
                 return
-            with self.lock:
-                if current():
-                    playback.status["stream_epoch"] = epoch
-            self.logger.info("Started the Spotify Pi audio stream (%s, %.2fs from request)",
-                             "PCM" if pcm else "MP3", time.monotonic() - started)
-            if pcm:
-                yield b"".join(opening)
-                while current():
-                    chunk = source.stdout.read(7056)
-                    if not chunk:
-                        break
-                    yield chunk
-                return
             encoder = subprocess.Popen([self.tools["lame"], "--silent", "-r", "-s", "44.1", "--bitwidth", "16",
                                         "--signed", "--little-endian", "-m", "j", "-b", "96", "--flush", "-", "-"],
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -368,6 +355,11 @@ class SpotifyRelay:
 
             feeder = threading.Thread(target=feed, daemon=True)
             feeder.start()
+            with self.lock:
+                if current():
+                    playback.status["stream_epoch"] = epoch
+            self.logger.info("Started the Spotify Pi audio stream (%.2fs from request)",
+                             time.monotonic() - started)
             while current():
                 chunk = encoder.stdout.read1(4096)
                 if not chunk:
