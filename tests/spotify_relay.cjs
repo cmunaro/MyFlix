@@ -78,4 +78,38 @@ assert.equal(player.position(), 900, 'A deliberate seek can move the playhead ba
 assert.equal(audio.src, '/spotify/player/relay-audio/test/4.mp3');
 player.close();
 assert.equal(audio.src, '');
+
+let source;
+let channel;
+const appended = [];
+class MediaSource {
+  static isTypeSupported(type) { return type === 'audio/mpeg'; }
+  constructor() { source = this; }
+  addEventListener(name, callback) { this[name] = callback; }
+  addSourceBuffer() {
+    return {addEventListener() {}, appendBuffer(bytes) { appended.push([...bytes]); }};
+  }
+}
+window.MediaSource = MediaSource;
+window.URL = {createObjectURL: () => 'blob:relay', revokeObjectURL() {}};
+window.EventSource = class {
+  constructor(url) { this.url = url; channel = this; }
+  close() { this.closed = true; }
+};
+window.atob = atob;
+window.clearTimeout = () => {};
+vm.runInNewContext(fs.readFileSync('myflix/static/spotify-relay-media.js', 'utf8'), {window});
+const fastPlayer = window.MyFlixSpotifyRelay('/control', () => {}, () => {});
+fastPlayer.play(track);
+assert.equal(audio.src, 'blob:relay');
+source.sourceopen();
+assert.equal(channel.url, '/spotify/player/relay-audio/test/1.events');
+channel.onmessage({data: 'AQID'});
+assert.deepEqual(appended, [[1, 2, 3]]);
+events.playing();
+assert.match(diagnostics.at(-1)[0], /^\d+ relay-mse-playing$/);
+channel.onerror();
+assert.ok(channel.closed);
+assert.equal(audio.src, '/spotify/player/relay-audio/test/2.mp3');
+assert.equal(commands.at(-1).action, 'resume');
 console.log('Spotify relay passed: TV audio clock, monotonic progress, resume position and explicit seek.');

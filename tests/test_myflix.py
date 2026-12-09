@@ -407,9 +407,13 @@ class MyFlixTest(unittest.TestCase):
                                        json={"epoch": 0}).json,
                          {"commands": [{**command, "generation": relay.playback.generation}]})
         media_client = app.test_client()
-        with patch.object(relay, "audio", return_value=(b"test audio",)):
+        with patch.object(relay, "audio", side_effect=lambda *args: (chunk for chunk in (b"test audio",))):
             response = media_client.get(audio, base_url=origin)
             self.assertEqual(response.data, b"test audio")
+            self.assertNotIn("Set-Cookie", response.headers)
+            response = media_client.get(audio.replace(".mp3", ".events"), base_url=origin)
+            self.assertEqual(response.mimetype, "text/event-stream")
+            self.assertEqual(response.data, b": audio\n\ndata: dGVzdCBhdWRpbw==\n\n")
             self.assertNotIn("Set-Cookie", response.headers)
         self.assertEqual(phone.get(audio.replace("0.mp3", "bad.mp3"), base_url=origin).status_code, 404)
         first_receiver = relay.playback.receiver

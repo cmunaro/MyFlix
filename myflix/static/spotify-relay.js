@@ -19,10 +19,15 @@
     var uri;
     var queue = [];
     var sending = false;
+    var lowLatency = window.MyFlixSpotifyRelayMedia;
+    var media;
+    var retryNative;
 
     function stopAudio() {
       audible = false;
       requestedAt = null;
+      retryNative = null;
+      if (media) { media.stop(); media = null; }
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
@@ -95,11 +100,25 @@
       if (!playing) { return; }
       onStatus('Waiting for Spotify audio…');
       var starting = epoch;
-      audio.src = audioUrl.replace(/\/0\.mp3$/, '/' + epoch + '.mp3');
+      var url = audioUrl.replace(/\/0\.mp3$/, '/' + epoch + '.mp3');
+      if (lowLatency) {
+        retryNative = function () {
+          if (epoch !== starting || !playing) { return; }
+          lowLatency = null;
+          resetPosition(position());
+          if (established) { stream('resume', Math.floor(playhead)); }
+          else { stream(action, value); }
+        };
+        try { media = lowLatency(audio, url.replace(/\.mp3$/, '.events'), retryNative); }
+        catch (error) { media = null; }
+        if (!media) { lowLatency = retryNative = null; }
+      }
+      audio.src = media ? media.url : url;
       var promise = audio.play();
       if (promise) {
         promise.catch(function () {
           if (epoch === starting && playing) {
+            if (retryNative) { retryNative(); return; }
             playing = false;
             onStatus('Couldn’t open the Pi audio stream. Press Play to retry.', true, lastState);
           }
@@ -110,6 +129,7 @@
     function audioStarted() {
       audible = playing;
       if (!audible) { return; }
+      if (media) { media.started(); }
       onStatus('');
       if (requestedAt !== null && diagnosticsUrl) {
         var elapsed = Math.max(0, Date.now() - requestedAt);
@@ -118,13 +138,14 @@
         xhr.open('POST', diagnosticsUrl);
         xhr.setRequestHeader('Content-Type', 'application/json');
         xhr.setRequestHeader('X-CSRF-Token', csrf);
-        xhr.send(JSON.stringify([elapsed + ' relay-audio-playing']));
+        xhr.send(JSON.stringify([elapsed + (media ? ' relay-mse-playing' : ' relay-audio-playing')]));
       }
     }
     audio.addEventListener('playing', audioStarted);
     audio.addEventListener('waiting', function () { audible = false; });
     audio.addEventListener('error', function () {
       if (playing && audio.getAttribute('src')) {
+        if (retryNative) { retryNative(); return; }
         playing = false;
         onStatus('The TV lost the audio stream. Press Play to retry.', true, lastState);
       }
@@ -167,7 +188,10 @@
         }
         if (active && playing && !audible && requested === epoch && !(status && status.halted)) {
           var message = !status || !status.ready ? 'Starting Spotify on the Pi…' : 'Waiting for Spotify audio…';
-          if (status && status.stream_epoch === epoch) { message = 'Buffering audio on the TV…'; }
+          if (status && status.stream_epoch === epoch) {
+            if (media) { media.expectAudio(); }
+            message = 'Buffering audio on the TV…';
+          }
           onStatus(message);
         }
         window.setTimeout(poll, 750);

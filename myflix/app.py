@@ -1,3 +1,4 @@
+import base64
 import hmac
 import json
 import math
@@ -8,6 +9,7 @@ import shutil
 import ssl
 import subprocess
 import threading
+from contextlib import closing
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -351,8 +353,8 @@ def create_app(config=None):
             spotify_pairs.remember_relay(grant)
         return "", 204
 
-    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.mp3")
-    def spotify_relay_audio(ticket, epoch):
+    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.<any(mp3,events):audio_format>")
+    def spotify_relay_audio(ticket, epoch, audio_format):
         if not relay or not spotify_playback_origin():
             abort(404)
         # The TV's native media request can omit the browser's session cookie.
@@ -361,7 +363,16 @@ def create_app(config=None):
             relay_ticket_signer.loads(ticket, max_age=4 * 60 * 60)
         except BadSignature:
             abort(404)
-        return Response(relay.audio(ticket, epoch), mimetype="audio/mpeg")
+        if audio_format == "mp3":
+            return Response(relay.audio(ticket, epoch), mimetype="audio/mpeg")
+
+        def audio_events():
+            yield b": audio\n\n"
+            with closing(relay.audio(ticket, epoch)) as audio:
+                for chunk in audio:
+                    yield b"data: " + base64.b64encode(chunk) + b"\n\n"
+
+        return Response(audio_events(), mimetype="text/event-stream")
 
     @app.get("/widevine-test")
     def widevine_test():
