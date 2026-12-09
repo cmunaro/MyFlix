@@ -113,12 +113,14 @@
       {% endfor %}
     </div>
     {% else %}
-    <p class="spotify-list-notice">{{ shelf.notice }}</p>
-    {% if shelf.reconnect %}
-    <div data-focus-row>
-      <a class="button secondary" href="{{ url_for('spotify_account', reconnect=1) }}">Reconnect Spotify</a>
+    <div class="spotify-shelf-notice">
+      <p class="spotify-list-notice">{{ shelf.notice }}</p>
+      {% if shelf.reconnect %}
+      <div data-focus-row>
+        <a class="button secondary" href="{{ url_for('spotify_account', reconnect=1) }}">Reconnect Spotify</a>
+      </div>
+      {% endif %}
     </div>
-    {% endif %}
     {% endif %}
   </section>
   {% endfor %}

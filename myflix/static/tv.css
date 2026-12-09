@@ -337,6 +337,7 @@
 .spotify-list-actions { display: flex; flex-wrap: wrap; }
 .spotify-list-actions .button { margin: 0 12px 0 0; padding: 8px 14px; font-size: 16px; }
 .spotify-list-notice { margin: 0 0 16px; color: var(--muted); font-size: 17px; }
+.spotify-shelf-notice { margin: 0 4%; }
 .spotify-track-line { display: flex; align-items: center; padding: 0 14px; }
 .spotify-track-headings {
   min-height: 40px;

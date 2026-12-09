@@ -12,6 +12,7 @@ from datetime import date
 from functools import lru_cache
 from http.client import HTTPSConnection, HTTPException
 from itertools import zip_longest
+from pathlib import Path
 from threading import Lock
 from urllib.parse import SplitResult, urlencode, urlsplit
 
@@ -254,6 +255,9 @@ class SpotifyAccounts:
 
     def home(self, browser):
         return self.cached_home(browser, int(time.monotonic() // 90))
+
+    def home_snapshot(self):
+        return _home_snapshot(Path(self.database).with_name("spotify-home.json"))
 
     def liked_tracks(self, browser, offset):
         return self.cached_liked(browser, offset, int(time.monotonic() // 90))
@@ -527,6 +531,49 @@ class SpotifyShelf:
     cards: tuple
     notice: str = ""
     reconnect: bool = False
+
+
+def _home_snapshot(path):
+    try:
+        with path.open(encoding="utf-8") as source:
+            snapshot = json.loads(source.read(128 * 1024 + 1))
+    except FileNotFoundError:
+        return (), ()
+    except (OSError, ValueError):
+        logging.getLogger(__name__).warning("Could not read the Spotify Home snapshot")
+        return (), ()
+    if not isinstance(snapshot, dict):
+        return (), ()
+
+    def cards(key, kinds, limit):
+        items = snapshot.get(key)
+        if not isinstance(items, list):
+            return ()
+        selected = {}
+        for item in items[:50]:
+            if not isinstance(item, dict):
+                continue
+            link = item.get("link")
+            title = _name(item.get("title"))
+            match = re.fullmatch(r"https://open\.spotify\.com/(album|artist|playlist)/([a-zA-Z0-9]{22})",
+                                 link) if isinstance(link, str) else None
+            if title and match and match[1] in kinds:
+                artwork = _artwork_url([{"url": item.get("artwork")}])
+                selected.setdefault(link, (match[1], title, match[2], artwork))
+        return tuple(selected.values())[:limit]
+
+    picks = cards("quick_picks", ("album", "artist", "playlist"), 7)
+    shelves = tuple(
+        SpotifyShelf(title, saved)
+        for key, title, kinds in (
+            ("recent", "Recently played", ("artist", "playlist")),
+            ("made_for_you", "Made for you", ("playlist",)),
+            ("favourite_mixes", "Your favourite mixes", ("playlist",)),
+            ("suggested_stations", "Suggested stations", ("playlist",)),
+        )
+        if (saved := cards(key, kinds, 20))
+    )
+    return picks, shelves
 
 
 def _home_items(token, path, key=None):

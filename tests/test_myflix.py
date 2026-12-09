@@ -1,6 +1,7 @@
 import errno
 import base64
 import hashlib
+import json
 import os
 import re
 import sys
@@ -215,6 +216,22 @@ class MyFlixTest(unittest.TestCase):
             self.assertNotIn(b"renewed-token", home.data)
             self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
             self.assertNotIn(b"A personal playlist", phone.get("/spotify").data)
+            snapshot_path = Path(self.database).with_name("spotify-home.json")
+            snapshot_path.write_text(json.dumps({
+                "quick_picks": [{"title": "Captured album", "link": "https://open.spotify.com/album/" + "A" * 22}],
+                "made_for_you": [{"title": "Captured mix", "link": "https://open.spotify.com/playlist/" + "M" * 22}],
+                "recent": [
+                    {"title": "Captured artist", "link": "https://open.spotify.com/artist/" + "R" * 22},
+                    {"title": "Excluded song", "link": "https://open.spotify.com/track/" + "S" * 22},
+                ],
+            }))
+            imported = tv.get("/spotify").data
+            for title in (b"Captured album", b"Captured mix", b"Captured artist", b"A followed artist"):
+                self.assertIn(title, imported)
+            self.assertNotIn(b"Excluded song", imported)
+            self.assertNotIn(b"Recently played artist", imported)
+            self.assertNotIn(b"Captured mix", phone.get("/spotify").data)
+            snapshot_path.unlink()
         self.assertEqual(upstream.call_count, 4)
         self.assertEqual(upstream.call_args_list[0].kwargs["form"]["refresh_token"], "private-refresh")
         self.assertEqual(upstream.call_args_list[1].kwargs["token"], "renewed-token")

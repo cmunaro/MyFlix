@@ -711,6 +711,13 @@ def create_app(config=None):
                         browse_notice = "Spotify returned no songs on this page."
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this playlist’s songs. Try again."
+                if list_title == "Spotify playlist":
+                    saved_picks, saved_shelves = spotify_pairs.home_snapshot()
+                    saved_cards = saved_picks + tuple(card for shelf in saved_shelves for card in shelf.cards)
+                    for kind, title, identity, artwork in saved_cards:
+                        if kind == "playlist" and identity == playlist:
+                            list_title, list_artwork = title, artwork
+                            break
         elif artist:
             list_title = "Spotify release" if release else "Spotify artist"
             if not grant:
@@ -737,6 +744,12 @@ def create_app(config=None):
                 reconnect = auth_error.status in (400, 401, 403)
                 if not reconnect:
                     browse_notice = "Spotify activity is temporarily unavailable."
+        snapshot_picks = ()
+        if grant and not category and not list_title:
+            snapshot_picks, snapshot_shelves = spotify_pairs.home_snapshot()
+            snapshot_titles = {shelf.title for shelf in snapshot_shelves}
+            personal_shelves = snapshot_shelves + tuple(
+                shelf for shelf in personal_shelves if shelf.title not in snapshot_titles)
         shelves = []
         for shelf in personal_shelves:
             if not category:
@@ -747,7 +760,8 @@ def create_app(config=None):
                     shelves.append(SpotifyShelf(shelf.title, cards))
         shelves.extend(SpotifyShelf(heading, tuple((kind, *item) for item in items))
                        for heading, kind, items in BROWSE_SHELVES if not category or kind == category)
-        quick_picks = home_quick_picks(bool(name), discover, suggestions)
+        quick_picks = ((("collection", "Liked Songs", "liked", ""), *snapshot_picks) if snapshot_picks
+                       else home_quick_picks(bool(name), discover, suggestions))
         featured = next((pick for pick in quick_picks if pick[3]), quick_picks[0])
         return render_template(
             "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
