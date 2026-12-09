@@ -105,6 +105,7 @@ The operating guide covers personal shelves, browser playback, and the optional 
 | Manage the catalog, download notices, and queue | [Manage your collection](docs/guide.md#manage-your-collection) |
 | Follow a series or download individual episodes | [Series downloads and watch history](docs/guide.md#series-downloads-and-watch-history) |
 | Check TV controls, codec support, and playback behavior | [TV compatibility](docs/guide.md#tv-compatibility) · [TV controls](docs/guide.md#tv-controls-and-episode-transitions) |
+| Launch MyFlix from VIDAA My Apps without the browser cursor | [Install MyFlix as a VIDAA app](docs/guide.md#install-myflix-as-a-vidaa-app) |
 | Back up the library catalog and run the test suites | [Tests and backup](docs/guide.md#tests-and-backup) |
 
 ## Contribute

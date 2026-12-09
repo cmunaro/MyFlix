@@ -372,11 +372,25 @@ For VIDAA browsers that lose Spotify audio during full playback, Raspberry Pi OS
 
 On VIDAA/Hisense TV user agents, MyFlix enables remote mode: page cursors are hidden and virtual-pointer movement does not reveal the playback overlay. A remote key or click requests fullscreen with `navigationUI: "hide"`; older WebKit fullscreen APIs are supported too. Fullscreen requests need a user gesture and can be rejected by firmware. Back and the fullscreen button still exit normally. Desktop cursor behavior is unchanged.
 
-The built-in VIDAA Internet Browser owns its address/options bar and virtual pointer outside the page. CSS and fullscreen cannot guarantee that these system overlays disappear. For firmware that forces cursor navigation, launching MyFlix as a native TV app tile may be necessary; that requires a model/firmware-appropriate installation flow. The [VIDAA app maintainer's browser-mode report](https://github.com/NoobyGains/stremio-vidaa-tv/issues/36) describes this distinction. MyFlix does not change TV settings or install a launcher tile automatically.
+The built-in VIDAA Internet Browser controls its own address bar and mouse pointer. To launch MyFlix with the TV's normal app controls, install it as a tile in **My Apps**.
+
+### Install MyFlix as a VIDAA app
+
+1. Start MyFlix and connect the TV to the same LAN. Confirm that the TV can reach your MyFlix address, for example `http://192.168.1.116:8090`. For Spotify, use your trusted LAN HTTPS address. [Spotify HTTPS setup](#set-up-spotify-sign-in)
+2. On the TV, open **Internet Browser** and enter `hisense://debug` in the address bar. In the installation form, set **App Name** to `MyFlix` and **App URL** to your MyFlix address. Select **1080** if the form has a **Resolution** field. You can leave the artwork fields blank.
+3. Select **Install** and wait for **Installation COMPLETED!**. Press **Home**, open **My Apps**, and launch **MyFlix** from its new tile. [Microimpuls VIDAA installation guide](https://microimpuls.com/en/docs/smarty/extra/hisense-vidaa-debug-guide)
+
+The installed tile launched without the browser tab bar or mouse pointer on a **Hisense 58A7140F** with the **MSD6886EUU4** chipset and **P0220** firmware. [HackTv MyFlix installation record](https://github.com/cmunaro/HackTv/blob/HEAD/P0220-custom-app/PROVEN-P0220-MYFLIX.md)
+
+#### If the debug page is unavailable
+
+HackTv contains modified firmware and notes about enabling the debug tools on the **Hisense 58A7140F**. Owners of the same model can use the notes as a reference or follow the project's flashing instructions for an image documented for their exact hardware and firmware variant. Flashing can render the TV unusable. The firmware is provided as is, without warranty. Anyone flashing it does so at their own risk, and the project author assumes no responsibility for damage or data loss. [HackTv firmware and recovery notes](https://github.com/cmunaro/HackTv)
+
+### Media playback
 
 The UI uses plain HTML/CSS, ES5 JavaScript, and native HTML5 video, consistent with the [VIDAA web app platform](https://www.vidaa.com/wp-content/uploads/2020/12/WebApp_Development_Guide_for_VIDAA.pdf). Start with **MP4, H.264 video, AAC audio**, ideally 720p/1080p. Container/codec support varies by TV model and firmware; recognizing an MKV in the library does not guarantee the browser can decode it. Native player errors are shown in the UI. No DRM handling, server transcoding, automatic codec conversion, or external subtitle file selection is included. Native audio/subtitle switching depends on the tracks exposed by each TV/browser; physical VIDAA track switching still needs device validation. Convert incompatible media elsewhere; real-time transcoding is unsuitable for this target.
 
-Verify remote keys, fullscreen, audio, seek, and resume on the actual TV before relying on it. Physical VIDAA and Raspberry Pi validation have not been performed.
+Verify remote keys, fullscreen, audio, seek, and resume on your TV. The installation record above covers launching the tile and the absence of the browser pointer. Raspberry Pi deployment still needs hardware validation.
 
 For MKV/WebM files whose seek index is referenced only by a second Matroska seek header, MyFlix exposes that index in the first header during delivery. This lets Firefox request unbuffered positions directly. Library files, media offsets, and encoded audio/video remain unchanged; no conversion or extra tool is required.
 
