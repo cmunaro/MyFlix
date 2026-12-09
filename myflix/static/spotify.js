@@ -34,6 +34,7 @@
   var loadTimer;
   var selected;
   var playOnReady = false;
+  var playRequested = false;
   var full;
   var fullStarted = false;
   var loadingSelection = 0;
@@ -96,12 +97,37 @@
     range.value = Math.floor(current / 1000);
     elapsed.textContent = timeLabel(current);
     range.setAttribute('aria-valuetext', elapsed.textContent + ' of ' + durationLabel.textContent);
+    return current;
+  }
+
+  function advanceAtEnd() {
+    if (!playRequested || screen.hidden || !selected || scrubbing || repeatPending) { return; }
+    if (repeating) {
+      if (!full) {
+        send('seek', 0);
+        playback(true);
+      }
+      return;
+    }
+    // Spotify owns transitions within albums, playlists and artist playback.
+    if (spotifyUri(selected).indexOf('spotify:track:') !== 0) { return; }
+    playRequested = false;
+    if (moveTrack(1)) { return; }
+    if (full) {
+      if (isPlaying()) { full.pause(); }
+      fullStarted = false;
+    }
+  }
+
+  function playerState(state) {
+    var stoppedAtEnd = !(full && full.position) && playing && !buffering && state.isPaused === true &&
+      duration && position + Date.now() - updatedAt >= duration - 1200 &&
+      (state.position === 0 || state.position >= duration - 1200);
+    updatePlayback(state);
+    if (stoppedAtEnd) { advanceAtEnd(); }
   }
 
   function updatePlayback(state) {
-    var stoppedAtEnd = !full && repeating && !screen.hidden && playing && state.isPaused === true &&
-      duration && position + Date.now() - updatedAt >= duration - 1200 &&
-      (state.position === 0 || state.position >= duration - 1200);
     if (typeof state.isPaused === 'boolean') { playing = !state.isPaused; }
     buffering = state.isBuffering === true;
     button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -120,10 +146,6 @@
     if (playing && !buffering) {
       window.clearTimeout(playTimer);
       if (/^(Starting|Connecting to Spotify)/.test(status.textContent)) { status.textContent = fullError; }
-    }
-    if (stoppedAtEnd) {
-      send('seek', 0);
-      playback(true);
     }
   }
 
@@ -150,7 +172,7 @@
       status.textContent = '';
       if (playOnReady) { playback(true); }
     } else if ((event.data.type === 'playback_update' || event.data.type === 'playback_started') && event.data.payload) {
-      updatePlayback(event.data.payload);
+      playerState(event.data.payload);
     } else if (event.data.type === 'error') {
       window.clearTimeout(loadTimer);
       window.clearTimeout(playTimer);
@@ -159,6 +181,7 @@
   });
 
   function playback(shouldPlay) {
+    playRequested = shouldPlay;
     if (full && selected) {
       if (!shouldPlay) { full.pause(); }
       else if (fullStarted) { full.resume(); }
@@ -309,6 +332,7 @@
 
   function start(embed, detailsUrl, label, play, link) {
     report((play ? 'select-' : 'open-') + (full ? 'premium' : 'preview') + '-screen');
+    var sameSelection = embed === selected && (!link || link === source);
     if (screen.hidden || !selected) {
       returnFocus = link || document.activeElement;
       screen.hidden = false;
@@ -317,12 +341,13 @@
     }
     source = link || null;
     groupWindow = null;
-    if (embed === selected) {
+    if (sameSelection) {
       updateSkips();
       if (!playing && play) { playback(true); }
       return;
     }
     selected = embed;
+    playRequested = false;
     tracedState = false;
     updateSkips();
     var uri = spotifyUri(embed).split(':');
@@ -367,16 +392,19 @@
       titleText ? titleText.textContent : link.textContent.trim(), true, link);
   }
 
+  function moveTrack(direction) {
+    var link = adjacent(direction);
+    if (!link) { return false; }
+    selectLink(link);
+    return true;
+  }
+
   previous.addEventListener('click', function () {
-    var link = adjacent(-1);
-    if (link) { selectLink(link); }
-    else if (full && groupWindow) { full.skip(-1); }
+    if (!moveTrack(-1) && full && groupWindow) { full.skip(-1); }
     if (previous.disabled) { button.focus(); }
   });
   next.addEventListener('click', function () {
-    var link = adjacent(1);
-    if (link) { selectLink(link); }
-    else if (full && groupWindow) { full.skip(1); }
+    if (!moveTrack(1) && full && groupWindow) { full.skip(1); }
     if (next.disabled) { button.focus(); }
   });
   repeat.addEventListener('click', function () {
@@ -397,6 +425,7 @@
   function closePlayer() {
     if (screen.hidden) { return false; }
     playOnReady = false;
+    playRequested = false;
     if (full && full.close) { full.close(); }
     else { playback(false); }
     playing = false;
@@ -428,7 +457,11 @@
     selectLink(link);
   });
 
-  window.setInterval(updateProgress, 500);
+  window.setInterval(function () {
+    var current = updateProgress();
+    // The Pi can finish decoding while the TV still has queued audio.
+    if (full && current === duration && isPlaying()) { advanceAtEnd(); }
+  }, 500);
   var relayUrl = screen.getAttribute('data-relay-control');
   var makePlayer = relayUrl ? window.MyFlixSpotifyRelay : window.MyFlixSpotifyFull;
   if ((relayUrl || tokenUrl) && makePlayer) {
@@ -452,7 +485,7 @@
       groupWindow = uri.indexOf('spotify:track:') === 0 ? null : state.track_window;
       updateSkips();
       if (!repeatPending && typeof state.repeat_mode === 'number') { setRepeat(state.repeat_mode === 2); }
-      updatePlayback({isPaused: state.paused, position: state.position, duration: state.duration,
+      playerState({isPaused: state.paused, position: state.position, duration: state.duration,
         isBuffering: recovering || state.loading === true});
     }, playerUnavailable, function (message) {
       report('fallback-to-preview');

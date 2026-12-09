@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="csrf-token" content="{{ session.csrf }}">
   <title>MyFlix Spotify receiver</title>
-  <script src="{{ url_for('static', filename='spotify-full.js', v='relay-audio-timing') }}" defer></script>
+  <script src="{{ url_for('static', filename='spotify-full.js', v='auto-next-track') }}" defer></script>
   <script src="{{ url_for('static', filename='spotify-receiver.js', v='relay-live-audio') }}" defer></script>
 </head>
 <body data-token-url="{{ url_for('spotify_playback_token') }}"></body>

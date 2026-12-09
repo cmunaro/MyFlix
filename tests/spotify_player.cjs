@@ -1,0 +1,113 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const script = fs.readFileSync('myflix/static/spotify.js', 'utf8');
+const origin = 'https://open.spotify.com';
+
+function playerFixture() {
+  const elements = new Map();
+  const listeners = {};
+  const actions = [];
+  let stateChanged;
+  let tick;
+  let current = 0;
+  let playing = false;
+
+  function element(attributes = {}) {
+    const handlers = {};
+    return {
+      hidden: true,
+      textContent: '',
+      addEventListener(name, callback) { handlers[name] = callback; },
+      click() { handlers.click(); },
+      focus() {},
+      querySelector() { return {textContent: 'Song'}; },
+      getAttribute(name) { return attributes[name] || null; },
+      hasAttribute(name) { return Object.hasOwn(attributes, name); },
+      setAttribute(name, value) { attributes[name] = value; },
+      removeAttribute(name) { delete attributes[name]; }
+    };
+  }
+  const trackIds = ['A', 'B', 'C'].map(letter => letter.repeat(22));
+  const rail = element({'data-rail': ''});
+  const tracks = trackIds.map(id => Object.assign(element({
+    'data-spotify-embed': origin + '/embed/track/' + id,
+    'data-spotify-details': '/details'
+  }), {tagName: 'A', parentNode: rail}));
+  rail.querySelectorAll = () => tracks;
+  const album = Object.assign(element({
+    'data-spotify-embed': origin + '/embed/album/' + trackIds[0],
+    'data-spotify-details': '/details'
+  }), {tagName: 'A'});
+  const screen = element({'data-relay-control': '/relay', 'data-saved-url': '/track/TRACK_ID/saved'});
+  elements.set('spotify-player-screen', screen);
+  const document = {
+    body: {classList: {add() {}, remove() {}}, contains: () => true},
+    getElementById(name) {
+      if (!elements.has(name)) { elements.set(name, element()); }
+      return elements.get(name);
+    },
+    querySelector() { return element({content: 'csrf'}); },
+    addEventListener(name, callback) { listeners[name] = callback; }
+  };
+  const window = {
+    addEventListener() {},
+    clearTimeout() {},
+    setInterval(callback) { tick = callback; },
+    MyFlixSpotifyRelay(url, onState) {
+      stateChanged = onState;
+      return {
+        play(uri) { actions.push(uri); current = 0; playing = true; },
+        pause() { actions.push('pause'); playing = false; },
+        resume() { playing = true; },
+        close() { playing = false; },
+        isPlaying() { return playing; },
+        position() { return current; },
+        repeat(enabled, complete) { complete(true); }
+      };
+    }
+  };
+  class XMLHttpRequest { open() {} send() {} }
+  vm.runInNewContext(script, {window, document, XMLHttpRequest});
+
+  return {
+    trackIds, actions,
+    select(index) { listeners.click({target: index === 'album' ? album : tracks[index], preventDefault() {}}); },
+    click(name) { document.getElementById('spotify-' + name).click(); },
+    state(position, repeat = 0) { stateChanged({paused: !playing, position, duration: 10000, repeat_mode: repeat}); },
+    clock(position) { current = position; tick(); }
+  };
+}
+
+const player = playerFixture();
+const [first, second, third] = player.trackIds.map(id => 'spotify:track:' + id);
+player.select(0);
+player.state(10000);
+player.clock(9800);
+assert.deepEqual(player.actions, [first], 'Wait for the TV to finish the buffered audio');
+player.clock(10000);
+player.clock(10000);
+assert.deepEqual(player.actions, [first, second], 'Advance once, using the next song on the same rail');
+
+player.state(9800);
+player.click('playback');
+player.clock(10000);
+assert.deepEqual(player.actions, [first, second, 'pause'], 'Pausing near the end must not advance');
+player.click('playback');
+player.clock(10000);
+assert.equal(player.actions.at(-1), third);
+player.state(10000);
+player.click('repeat');
+player.clock(10000);
+assert.equal(player.actions.at(-1), third, 'Repeat takes precedence');
+player.click('repeat');
+player.clock(10000);
+assert.equal(player.actions.at(-1), 'pause', 'Stop at the end of the rail');
+
+const album = playerFixture();
+album.select('album');
+album.state(10000);
+album.clock(10000);
+assert.equal(album.actions.length, 1, 'Spotify advances its own album playback');
+console.log('Spotify autoplay passed: TV audio clock, queue order, pause, repeat and album playback.');

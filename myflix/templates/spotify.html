@@ -5,8 +5,8 @@
 {% block scripts %}
 {% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay-media.js', v='relay-stream-recovery') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-relay.js', v='relay-stream-recovery') }}" defer></script>
-{% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='relay-clock') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='player-controls') }}" defer></script>
+{% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='auto-next-track') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='spotify.js', v='auto-next-track') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='tv-playback-start') }}" defer></script>

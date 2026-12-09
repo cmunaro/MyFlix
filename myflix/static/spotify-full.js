@@ -22,6 +22,7 @@
     var recovered = false;
     var recovering = false;
     var expectedTrack = '';
+    var replacingTrack;
     var diagnostics = /(?:^|[?&])diagnose=1(?:&|$)/.test(window.location.search);
     var logErrors = diagnostics || /\bVIDAA\b/i.test(navigator.userAgent);
     var diagnosticsUrl = tokenUrl.replace(/\/token$/, '/diagnostics');
@@ -149,8 +150,10 @@
 
     function checkPlayback(state) {
       if (!state) { return; }
-      var previous = lastState;
       var track = state.track_window && state.track_window.current_track;
+      if (!lastState && expectedTrack && track && track.uri === replacingTrack && track.uri !== expectedTrack &&
+          Date.now() - lastAdvance < 2000) { return; }
+      var previous = lastState;
       lastState = state;
       var priorTrack = previous && previous.track_window && previous.track_window.current_track;
       var now = Date.now();
@@ -335,6 +338,8 @@
       play: function (uri, position) {
         startTrace(device ? 'select-ready' : 'select-connecting');
         expectedTrack = uri.indexOf('spotify:track:') === 0 ? uri : '';
+        replacingTrack = lastState && lastState.track_window && lastState.track_window.current_track;
+        replacingTrack = replacingTrack && replacingTrack.uri;
         lastState = null;
         monitor();
         command += 1;
