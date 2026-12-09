@@ -3,17 +3,23 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const code = fs.readFileSync('myflix/static/discovery.js', 'utf8');
-assert.match(fs.readFileSync('myflix/static/tv.css', 'utf8'), /\.trailer-idle[^{}]+\{[^}]*transition:\s*opacity 2s;/,
+const css = fs.readFileSync('myflix/static/tv.css', 'utf8');
+assert.match(css, /\.trailer-idle[^{}]+\{[^}]*transition:\s*opacity 2s;/,
   'idle UI fades out over two seconds');
+assert.match(css, /\.preview-heading, \.tv-browse \.tv-shelf\s*\{[^}]*transition:\s*opacity \.3s;/,
+  'the title fades both ways and earlier shelves return over 300 ms');
+assert.match(css, /\.preview-shelves > \.tv-shelf\s*\{[^}]*transition-duration:\s*0s;/,
+  'earlier shelves hide immediately');
 
 function screen(reduced = false, serverRendered = false) {
   const events = {}, windowEvents = {}, timers = new Map(), players = [], scripts = [];
   const classes = new Set();
   let nextTimer = 0, now = 0;
-  function element(attrs = {}) {
+  function element(attrs = {}, elementClasses = classes) {
     const children = [], listeners = {};
     return {hidden: false, listeners, children,
-      classList: {add: value => classes.add(value), remove: value => classes.delete(value)},
+      classList: {add: value => elementClasses.add(value), remove: value => elementClasses.delete(value),
+        contains: value => elementClasses.has(value)},
       get firstChild() { return children[0]; },
       appendChild(child) { children.push(child); },
       removeChild(child) { children.splice(children.indexOf(child), 1); },
@@ -31,17 +37,21 @@ function screen(reduced = false, serverRendered = false) {
     host.appendChild(serverFrame);
   }
   panel.hidden = true;
-  const cards = ['abcdefghijk', '12345678901', ''].map((id, i) => element({
+  const cards = ['abcdefghijk', '12345678901', '', 'zyxwvutsrqp'].map((id, i) => element({
     'data-discovery': '', 'data-trailer': id, 'data-preview-title': `Title ${i}`,
     'data-preview-image': 'https://simkl.in/fanart/12/abc_medium.jpg'
   }));
+  const shelfGroup = element({}, new Set());
+  const shelves = [0, 1, 2, 3].map(() => Object.assign(element({'data-shelf': ''}, new Set()), {parentNode: shelfGroup}));
+  const rails = shelves.map(shelf => ({parentNode: shelf}));
+  cards.forEach((card, index) => { card.parentNode = rails[index < 2 ? 1 : 2]; });
   const document = {hidden: false, activeElement: null, body: element(),
     getElementById(id) { return {'discovery-preview': panel, 'preview-image': picture, 'preview-title': title, 'preview-video': host, 'preview-status': status, 'preview-frame': serverFrame}[id]; },
     querySelectorAll() { return cards; }, createElement() { return element(); },
     addEventListener(name, fn) { events[name] = fn; },
     head: {appendChild(script) { scripts.push(script); }}
   };
-  const window = {location: {origin: 'http://myflix:8090'},
+  const window = {location: {origin: 'http://myflix:8090'}, pageYOffset: 0,
     matchMedia() { return {matches: reduced}; },
     setTimeout(fn, delay) { timers.set(++nextTimer, {fn, when: now + delay}); return nextTimer; },
     clearTimeout(id) { timers.delete(id); },
@@ -65,8 +75,8 @@ function screen(reduced = false, serverRendered = false) {
     window.onYouTubeIframeAPIReady();
   }
   vm.runInNewContext(code, {document, window});
-  return {document, window, panel, host, cards, players, scripts, classes, loadAPI, events, status, windowEvents, serverFrame,
-    focus(index) { events.focusin({target: cards[index]}); },
+  return {document, window, panel, host, cards, shelves, shelfGroup, players, scripts, classes, loadAPI, events, status, windowEvents, serverFrame,
+    focus(index) { document.activeElement = cards[index]; events.focusin({target: cards[index]}); },
     tick(ms = 1000) {
       const end = now + ms;
       while (true) {
@@ -80,6 +90,56 @@ function screen(reduced = false, serverRendered = false) {
     ready(player) { player.options.events.onReady({target: player}); }
   };
 }
+
+const shelfFocus = screen();
+function currentShelf() {
+  return shelfFocus.shelves.findIndex(shelf => shelf.classList.contains('preview-current-shelf'));
+}
+shelfFocus.focus(2);
+assert(shelfFocus.shelfGroup.classList.contains('preview-shelves'), 'entering on a card without video still fades earlier shelves');
+assert.equal(currentShelf(), 2);
+shelfFocus.focus(3);
+assert.equal(currentShelf(), 2, 'moving onto a trailer keeps the shelf fade');
+shelfFocus.focus(2);
+assert.equal(currentShelf(), 2, 'moving onto another backdrop keeps the shelf fade');
+shelfFocus.focus(0);
+assert(shelfFocus.shelfGroup.classList.contains('preview-shelves'), 'highlight enables the shelf fade');
+assert.equal(currentShelf(), 1, 'highlight marks the current shelf');
+shelfFocus.events.focusout({relatedTarget: null});
+shelfFocus.focus(1);
+shelfFocus.tick(0);
+assert.equal(currentShelf(), 1, 'moving across a shelf without relatedTarget keeps the fade in place');
+shelfFocus.focus(3);
+assert.equal(currentShelf(), 2, 'moving down shifts the fade boundary');
+shelfFocus.document.activeElement = shelfFocus.document.body;
+shelfFocus.events.focusout({relatedTarget: null});
+shelfFocus.tick(0);
+assert.equal(currentShelf(), -1, 'leaving the preview clears the fade boundary');
+assert(!shelfFocus.shelfGroup.classList.contains('preview-shelves'), 'leaving the preview restores the shelves');
+
+const scrolling = screen();
+scrolling.loadAPI();
+scrolling.ready(scrolling.players[0]);
+scrolling.window.pageYOffset = 300;
+scrolling.focus(0);
+scrolling.windowEvents.scroll();
+scrolling.tick(250);
+scrolling.players[0].options.events.onStateChange({data: 1});
+scrolling.tick(3000);
+assert(scrolling.classes.has('trailer-idle'), 'remote centering leaves the preview running');
+scrolling.events.wheel();
+scrolling.windowEvents.scroll();
+assert(!scrolling.panel.hidden, 'wheel input without vertical page movement preserves the preview');
+scrolling.window.pageYOffset = 320;
+scrolling.windowEvents.scroll();
+assert(scrolling.panel.hidden, 'page scrolling dismisses the preview title and backdrop');
+assert(!scrolling.shelfGroup.classList.contains('preview-shelves'), 'page scrolling restores the earlier shelves');
+assert(!scrolling.classes.has('trailer-idle'), 'page scrolling restores the browsing UI');
+assert(!scrolling.players[0].played, 'page scrolling stops playback');
+scrolling.events.mousemove();
+assert(scrolling.panel.hidden, 'pointer movement alone does not reopen the dismissed preview');
+scrolling.focus(1);
+assert(!scrolling.panel.hidden, 'a new highlight starts another preview');
 
 const ui = screen();
 assert.equal(ui.scripts.length, 1, 'API begins loading with the home page');
@@ -188,6 +248,7 @@ const pointer = screen();
 pointer.focus(0);
 assert(!pointer.panel.hidden);
 assert(!pointer.cards[1].listeners.mouseenter, 'hover cannot start a different trailer behind the focused selection');
+pointer.document.activeElement = pointer.document.body;
 pointer.events.focusout({relatedTarget: null}); pointer.tick(250);
 pointer.loadAPI(); pointer.ready(pointer.players[0]);
 assert(pointer.panel.hidden);

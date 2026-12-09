@@ -7,6 +7,8 @@
   var host = document.getElementById('preview-video');
   var status = document.getElementById('preview-status');
   var selected = null, timer = null, idleTimer = null, loadTimer = null;
+  var selectionScrollY = 0;
+  var activeShelf = null;
   var player = null, frame = document.getElementById('preview-frame'), loading = false, generation = 0, ready = false, playerReady = false, disposed = false;
   var requestedId = '', seedId = '';
   var playing = false, mutedFallback = false, soundPending = false;
@@ -50,11 +52,28 @@
     while (host.firstChild) { host.removeChild(host.firstChild); }
     frame = null;
   }
-  function stop() {
+  function showPreviewShelf(shelf) {
+    if (activeShelf === shelf) { return; }
+    var previousGroup = activeShelf && activeShelf.parentNode;
+    var nextGroup = shelf && shelf.parentNode;
+    if (previousGroup !== nextGroup) {
+      if (previousGroup) { previousGroup.classList.remove('preview-shelves'); }
+      if (nextGroup) { nextGroup.classList.add('preview-shelves'); }
+    }
+    if (activeShelf) {
+      activeShelf.classList.remove('preview-current-shelf');
+    }
+    activeShelf = shelf;
+    if (activeShelf) {
+      activeShelf.classList.add('preview-current-shelf');
+    }
+  }
+  function stop(nextShelf) {
     window.clearTimeout(timer);
     window.clearTimeout(idleTimer);
     idleElapsed = false;
     selected = null;
+    showPreviewShelf(nextShelf || null);
     ready = false;
     stopPlayback();
     message('');
@@ -175,9 +194,12 @@
   }
   function select(card) {
     if (selected === card) { if (card) { wake(); } return; }
-    stop();
-    if (!card || document.hidden) { return; }
+    if (document.hidden) { card = null; }
+    stop(ancestorWith(card, 'data-shelf'));
+    if (!card) { return; }
     selected = card;
+    // tv.js centers remote focus before this handler runs.
+    selectionScrollY = window.pageYOffset;
     var src = card.getAttribute('data-preview-image');
     picture.hidden = !src;
     if (src) { picture.src = src; } else { picture.removeAttribute('src'); }
@@ -189,9 +211,9 @@
     prepare();
     timer = window.setTimeout(function () { ready = true; play(); }, 250);
   }
-  function cardFor(element) {
+  function ancestorWith(element, attribute) {
     while (element && element !== document.body) {
-      if (element.hasAttribute && element.hasAttribute('data-discovery')) { return element; }
+      if (element.hasAttribute && element.hasAttribute(attribute)) { return element; }
       element = element.parentNode;
     }
     return null;
@@ -212,17 +234,26 @@
   document.addEventListener('touchstart', interact, true);
   document.addEventListener('mousemove', wake);
   document.addEventListener('wheel', wake);
-  document.addEventListener('focusin', function (event) { select(cardFor(event.target)); });
+  window.addEventListener('scroll', function () {
+    if (selected && window.pageYOffset !== selectionScrollY) { stop(); }
+  });
+  document.addEventListener('focusin', function (event) { select(ancestorWith(event.target, 'data-discovery')); });
   document.addEventListener('focusout', function (event) {
-    if (!cardFor(event.relatedTarget)) { stop(); }
+    if (!event.relatedTarget) {
+      // Some TV browsers omit relatedTarget even when focus moves to another card.
+      var previous = selected;
+      window.setTimeout(function () {
+        if (selected === previous && !ancestorWith(document.activeElement, 'data-discovery')) { stop(); }
+      }, 0);
+    } else if (!ancestorWith(event.relatedTarget, 'data-discovery')) { stop(); }
   });
   // tv.js moves pointer selection into DOM focus. Previews follow that one owner.
   document.addEventListener('visibilitychange', function () { if (document.hidden) { stop(); } });
   window.addEventListener('pagehide', function () { disposed = true; stop(); destroyPlayer(); });
-  window.addEventListener('pageshow', function () { disposed = false; prepare(); select(cardFor(document.activeElement)); });
+  window.addEventListener('pageshow', function () { disposed = false; prepare(); select(ancestorWith(document.activeElement, 'data-discovery')); });
   var cards = document.querySelectorAll('[data-trailer]');
   for (var i = 0; i < cards.length && !seedId; i += 1) { seedId = trailerId(cards[i]); }
   // Warm one paused player while browsing, rather than paying startup per title.
   prepare();
-  select(cardFor(document.activeElement));
+  select(ancestorWith(document.activeElement, 'data-discovery'));
 }());
