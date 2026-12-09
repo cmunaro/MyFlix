@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const timers = [];
 const events = {};
 const commands = [];
+const diagnostics = [];
 let state;
 const window = {setTimeout(callback) { timers.push(callback); }, addEventListener() {}};
 const audio = {
@@ -17,15 +18,19 @@ const audio = {
   pause() {},
   play() { return Promise.resolve(); }
 };
-const screen = {getAttribute: () => '/spotify/player/relay-audio/test/0.mp3'};
+const screen = {getAttribute: name => name === 'data-relay-diagnostics' ? '/diagnostics' : '/spotify/player/relay-audio/test/0.mp3'};
 const document = {
   getElementById: name => name === 'spotify-relay-audio' ? audio : screen,
   querySelector: () => ({getAttribute: () => 'csrf'})
 };
 class XMLHttpRequest {
-  open(method) { this.method = method; }
+  open(method, url) { this.method = method; this.url = url; }
   setRequestHeader() {}
   send(body) {
+    if (this.url === '/diagnostics') {
+      diagnostics.push(JSON.parse(body));
+      return;
+    }
     if (this.method === 'POST') {
       commands.push(JSON.parse(body));
       this.status = 204;
@@ -52,6 +57,9 @@ receive(1, 10000);
 assert.equal(player.position(), 0, 'The track must stay at zero while the TV is buffering');
 audio.currentTime = 1.1;
 events.playing();
+assert.match(diagnostics[0][0], /^\d+ relay-audio-playing$/);
+events.playing();
+assert.equal(diagnostics.length, 1, 'Report only the first playing event of a stream');
 assert.equal(player.position(), 1100);
 receive(1, 11000);
 audio.currentTime = 1.05;

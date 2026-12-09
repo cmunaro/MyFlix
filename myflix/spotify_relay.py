@@ -355,16 +355,17 @@ class SpotifyRelay:
 
             feeder = threading.Thread(target=feed, daemon=True)
             feeder.start()
+            chunk = encoder.stdout.read1(4096)
+            if not chunk or not current():
+                return
             with self.lock:
                 if current():
                     playback.status["stream_epoch"] = epoch
             self.logger.info("Started the Spotify Pi audio stream (%.2fs from request)",
                              time.monotonic() - started)
-            while current():
-                chunk = encoder.stdout.read1(4096)
-                if not chunk:
-                    break
+            while chunk and current():
                 yield chunk
+                chunk = encoder.stdout.read1(4096)
         finally:
             self._terminate(encoder)
             self._terminate(source)

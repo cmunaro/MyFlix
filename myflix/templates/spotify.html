@@ -3,7 +3,7 @@
 {% block title %}Spotify · MyFlix{% endblock %}
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
-{% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay.js', v='relay-native-audio') }}" defer></script>
+{% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay.js', v='relay-audio-timing') }}" defer></script>
 {% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='relay-clock') }}" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='spotify.js', v='relay-clock') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
@@ -132,6 +132,7 @@
 <section id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen{% if not embed_url %} hidden{% endif %}
         {% if relay_ticket %}data-relay-control="{{ url_for('spotify_relay_control', ticket=relay_ticket) }}"
         data-relay-audio="{{ url_for('spotify_relay_audio', ticket=relay_ticket, epoch=0) }}"
+        data-relay-diagnostics="{{ url_for('spotify_playback_diagnostics') }}"
         {% elif full_playback %}data-streaming-token="{{ url_for('spotify_playback_token') }}"{% endif %}
         {% if full_playback and request.args.get('diagnose') == '1' %}data-diagnostics-url="{{ url_for('spotify_playback_diagnostics') }}"{% endif %}
         data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"

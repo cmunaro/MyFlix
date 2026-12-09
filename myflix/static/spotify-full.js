@@ -48,9 +48,11 @@
       if (!trace || !trace.length) { return; }
       var events = trace;
       trace = null;
+      var headers = {'Content-Type': 'application/json', 'X-CSRF-Token': csrf};
+      if (receiver) { headers['X-Spotify-Receiver'] = receiver; }
       window.fetch(diagnosticsUrl, {
         method: 'POST', credentials: 'same-origin',
-        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        headers: headers,
         body: JSON.stringify(events)
       }).catch(function () {});
     }
@@ -96,7 +98,7 @@
     }
 
     function startTrace(event) {
-      if (!diagnostics) { return; }
+      if (!diagnostics && !receiver) { return; }
       window.clearTimeout(traceTimer);
       flushTrace();
       trace = [];
@@ -226,6 +228,7 @@
       if (typeof position === 'number' && position > 0) { body.position_ms = position; }
       token().then(function (access) {
         if (generation !== command) { return; }
+        record('start-request');
         return remote(access, 'play', '', body).then(function (response) {
           record('start-http-' + response.status);
           if (!response.ok) { throw new Error('Spotify couldn’t start full playback. Press Play to retry.'); }

@@ -400,6 +400,8 @@ def create_app(config=None):
         if not spotify_playback_origin():
             abort(403)
         _, grant = spotify_identity()
+        if not grant and relay and request.headers.get("X-Spotify-Receiver"):
+            grant = relay.receiver_grant(relay_secret())
         if not grant or not spotify_pairs.full_playback(grant):
             abort(403)
         if not request.content_length or request.content_length > 16384:

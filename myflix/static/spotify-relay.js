@@ -3,6 +3,7 @@
     var screen = document.getElementById('spotify-player-screen');
     var audio = document.getElementById('spotify-relay-audio');
     var audioUrl = screen.getAttribute('data-relay-audio');
+    var diagnosticsUrl = screen.getAttribute('data-relay-diagnostics');
     var csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
     var epoch = 0;
     var active = false;
@@ -13,6 +14,7 @@
     var playhead = 0;
     var offset = 0;
     var startedAt = 0;
+    var requestedAt = null;
     var trackUri;
     var uri;
     var queue = [];
@@ -20,6 +22,7 @@
 
     function stopAudio() {
       audible = false;
+      requestedAt = null;
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
@@ -87,6 +90,7 @@
     function stream(action, value) {
       epoch += 1;
       stopAudio();
+      if (playing) { requestedAt = Date.now(); }
       send(action, value, null, playing);
       if (!playing) { return; }
       onStatus('Waiting for Spotify audio…');
@@ -105,7 +109,17 @@
 
     function audioStarted() {
       audible = playing;
-      if (audible) { onStatus(''); }
+      if (!audible) { return; }
+      onStatus('');
+      if (requestedAt !== null && diagnosticsUrl) {
+        var elapsed = Math.max(0, Date.now() - requestedAt);
+        requestedAt = null;
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', diagnosticsUrl);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.setRequestHeader('X-CSRF-Token', csrf);
+        xhr.send(JSON.stringify([elapsed + ' relay-audio-playing']));
+      }
     }
     audio.addEventListener('playing', audioStarted);
     audio.addEventListener('waiting', function () { audible = false; });

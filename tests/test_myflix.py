@@ -390,7 +390,14 @@ class MyFlixTest(unittest.TestCase):
             headers = {"X-CSRF-Token": browser["csrf"]}
         self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
                                        json={}).status_code, 403)
+        timing = ["10 start-request", "120 start-http-204"]
+        self.assertEqual(receiver.post(diagnostics, base_url=origin, headers=headers,
+                                       json=timing).status_code, 403)
         headers["X-Spotify-Receiver"] = relay.playback.receiver
+        with self.assertLogs("myflix.app", level="INFO") as logs:
+            response = receiver.post(diagnostics, base_url=origin, headers=headers, json=timing)
+        self.assertEqual(response.status_code, 204)
+        self.assertIn("10 start-request | 120 start-http-204", logs.output[0])
         self.assertEqual(receiver.post("/spotify/player/token", base_url=origin,
                                        headers=headers).json, {"access_token": "sdk-token"})
         self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
