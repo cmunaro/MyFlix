@@ -41,6 +41,13 @@ class MyFlixTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             return session["csrf"]
 
+    def test_thumbnail_serves_project_image(self):
+        response = self.client.get("/thumbnail")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "image/png")
+        self.assertEqual(response.data, (Path(__file__).resolve().parent.parent / "res" / "myflix-thumbnail.png").read_bytes())
+        response.close()
+
     def test_spotify_home_suggests_catalog_radio_and_handles_missing_follow_permission(self):
         artist = {"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Example artist"}
         history = {"items": [{"context": {"uri": "spotify:album:4yP0hdKOZPNshxUOjY0cZj"},

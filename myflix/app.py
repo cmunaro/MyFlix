@@ -215,6 +215,10 @@ def create_app(config=None):
         item["href"] = url_for("series", media_id=item["id"]) if item["series"] else url_for("title", media_id=item["id"])
         return item
 
+    @app.get("/thumbnail")
+    def thumbnail():
+        return send_file(Path(app.root_path).parent / "res" / "myflix-thumbnail.png", mimetype="image/png")
+
     @app.get("/art/<int:media_id>/<any(poster,backdrop):kind>")
     def art(media_id, kind):
         path = artwork_cache.path(get_media(media_id), kind)
