@@ -4,14 +4,14 @@
     <span class="spotify-track-number">#</span>
     <span class="spotify-track-name">Song</span>
     <span class="spotify-track-album">Album</span>
-    {% if not artist %}<span class="spotify-track-added">Date added</span>{% endif %}
+    {% if not artist and not album %}<span class="spotify-track-added">Date added</span>{% endif %}
     <span class="spotify-track-duration">Time</span>
   </div>
 {% endmacro %}
 
 {% macro track_row(track, song_page=none) %}
     <a class="spotify-track-row spotify-track-line" data-card data-media-id="{{ track.identity if song_page is not none else track.number ~ ':' ~ track.identity }}"{% if song_page is not none %} id="spotify-song-{{ track.identity }}"{% endif %}
-       href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_page, q=search_query|default('') or none, kind=search_kind|default(none), link='https://open.spotify.com/track/' ~ track.identity) }}" {{ playback('track', track.identity) }}>
+       href="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album|default(none), offset=track_offset, song_offset=song_page, q=search_query|default('') or none, kind=search_kind|default(none), link='https://open.spotify.com/track/' ~ track.identity) }}" {{ playback('track', track.identity) }}>
       <span class="spotify-track-number" aria-hidden="true">{{ track.number if song_page is none }}</span>
       <span class="spotify-track-name">
         {% if track.artwork %}<img class="spotify-track-art" src="{{ track.artwork }}" alt="" loading="lazy">
@@ -22,7 +22,7 @@
         </span>
       </span>
       <span class="spotify-track-album">{{ track.album }}</span>
-      {% if not artist %}<span class="spotify-track-added">{{ track.added }}</span>{% endif %}
+      {% if not artist and not album %}<span class="spotify-track-added">{{ track.added }}</span>{% endif %}
       <span class="spotify-track-duration">{{ track.duration }}</span>
     </a>
 {% endmacro %}

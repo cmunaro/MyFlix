@@ -29,7 +29,8 @@ from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
-    BROWSE_SHELVES, RELEASE_PAGE_SIZE, SEARCH_TYPES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
+    BROWSE_SHELVES, PODCAST_PAGE_SIZE, RELEASE_PAGE_SIZE, SEARCH_TYPES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE,
+    SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, SpotifyShelf, home_quick_picks, public_playlist_header,
 )
 from .spotify_relay import RelayBusy, SpotifyRelay
@@ -155,8 +156,8 @@ def create_app(config=None):
             response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; media-src 'self'; img-src 'self' https://simkl.in; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; form-action 'self'"
             # YouTube embeds require an origin referrer, including on a LAN origin.
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        elif request.endpoint in ("spotify", "spotify_relay_receiver"):
-            if spotify_playback_origin():
+        elif request.endpoint in ("spotify", "spotify_relay_receiver", "spotify_podcast"):
+            if request.endpoint != "spotify_podcast" and spotify_playback_origin():
                 response.headers["Content-Security-Policy"] = (
                     "default-src 'self'; style-src 'self'; script-src 'self' https://sdk.scdn.co; "
                     "img-src 'self' https://*.scdn.co https://*.spotifycdn.com; "
@@ -626,6 +627,48 @@ def create_app(config=None):
         kind = request.args.get("kind")
         return query, kind if any(name == kind for name, _ in SEARCH_TYPES) else None
 
+    @app.get("/spotify/podcast/<identity>/episodes")
+    def spotify_podcast_episodes(identity):
+        if not re.fullmatch(r"[a-zA-Z0-9]{22}", identity):
+            abort(404)
+        _, grant = spotify_identity()
+        if not grant:
+            abort(401)
+        search_query, search_kind = spotify_search_context()
+        offset = max(0, request.args.get("offset", 0, type=int))
+        try:
+            _, _, episodes, more, _ = spotify_pairs.podcast_episodes(grant, identity, offset)
+        except SpotifyAuthError as error:
+            abort(401 if error.status == 401 else 502)
+        return render_template("spotify_podcast_episode_rows.html", episodes=episodes, more=more,
+                               identity=identity, offset=offset, page_size=PODCAST_PAGE_SIZE,
+                               search_query=search_query, search_kind=search_kind)
+
+    @app.get("/spotify/podcast/<identity>")
+    def spotify_podcast(identity):
+        if not re.fullmatch(r"[a-zA-Z0-9]{22}", identity):
+            abort(404)
+        name, grant = spotify_identity()
+        search_query, search_kind = spotify_search_context()
+        offset = max(0, request.args.get("offset", 0, type=int))
+        episode = request.args.get("episode", "")
+        if episode and not re.fullmatch(r"[a-zA-Z0-9]{22}", episode):
+            abort(404)
+        title, artwork, episodes, more, total = "", "", (), False, None
+        notice = ""
+        if not episode:
+            if not grant:
+                notice = "Sign in to browse the episode list."
+            else:
+                try:
+                    title, artwork, episodes, more, total = spotify_pairs.podcast_episodes(grant, identity, offset)
+                except SpotifyAuthError:
+                    notice = "Spotify couldn’t load the episode list. You can still use the embedded player."
+        return render_template("spotify_podcast.html", identity=identity, search_query=search_query,
+                               search_kind=search_kind, spotify_profile=name, spotify_reconnect=bool(name and not grant),
+                               title=title, artwork=artwork, episodes=episodes, episode=episode, notice=notice,
+                               offset=offset, more=more, total=total, page_size=PODCAST_PAGE_SIZE)
+
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()
@@ -642,7 +685,9 @@ def create_app(config=None):
         artist = artist if not (collection or playlist) and re.fullmatch(r"[a-zA-Z0-9]{22}", artist) else None
         release = request.args.get("release", "")
         release = release if artist and re.fullmatch(r"[a-zA-Z0-9]{22}", release) else None
-        searching = ("q" in request.args or "search" in request.args) and not (collection or playlist or artist)
+        album = request.args.get("album", "")
+        album = album if not (collection or playlist or artist) and re.fullmatch(r"[a-zA-Z0-9]{22}", album) else None
+        searching = ("q" in request.args or "search" in request.args) and not (collection or playlist or artist or album)
         song_offset = request.args.get("song_offset", type=int) if artist and not release else None
         song_anchor = None
         offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
@@ -742,15 +787,17 @@ def create_app(config=None):
                         if kind == "playlist" and identity == playlist:
                             list_title, list_artwork = title, artwork
                             break
-        elif artist:
-            list_title = "Spotify release" if release else "Spotify artist"
+        elif artist or album:
+            release_id = release or album
+            list_title = "Spotify album" if album else "Spotify release" if release else "Spotify artist"
             if not grant:
-                browse_notice = "Sign in to browse this artist’s songs."
+                browse_notice = ("Sign in to browse this album’s songs." if album else
+                                 "Sign in to browse this artist’s songs.")
                 collection_consent = True
             else:
                 try:
-                    if release:
-                        list_title, list_artwork, tracks = spotify_pairs.release_tracks(grant, release)
+                    if release_id:
+                        list_title, list_artwork, tracks = spotify_pairs.release_tracks(grant, release_id)
                     else:
                         list_title, list_artwork, tracks, releases, more_releases = (
                             spotify_pairs.artist_catalog(grant, artist, offset)
@@ -758,7 +805,8 @@ def create_app(config=None):
                     if not tracks and not releases:
                         browse_notice = "Spotify returned no songs or releases on this page."
                 except SpotifyAuthError:
-                    browse_notice = "Spotify couldn’t load this release." if release else "Spotify couldn’t load this artist’s catalog."
+                    browse_notice = ("Spotify couldn’t load this release." if release_id else
+                                     "Spotify couldn’t load this artist’s catalog.")
         elif grant and category in (None, "playlist"):
             try:
                 personal_shelves, discover, suggestions, unavailable = spotify_pairs.home(grant)
@@ -796,7 +844,7 @@ def create_app(config=None):
             full_playback=full_playback, relay_ticket=relay_ticket,
             spotify_https_origin=spotify_oauth.origin if spotify_oauth and not spotify_playback_origin() else "",
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
-            spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist,
+            spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist, album=album,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
             release=release, releases=releases, more_releases=more_releases, release_page_size=RELEASE_PAGE_SIZE,
             track_offset=offset or None, track_page_size=TRACK_PAGE_SIZE, song_offset=song_offset, song_anchor=song_anchor,

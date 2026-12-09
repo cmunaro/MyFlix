@@ -30,6 +30,7 @@ SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-c
 SPOTIFY_PLAYBACK_SCOPES = ("streaming", "user-read-email", "user-modify-playback-state")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
+PODCAST_PAGE_SIZE = 25
 # Spotify Development Mode limits artist release requests to ten items.
 RELEASE_PAGE_SIZE = 10
 SEARCH_TYPES = (("track", "Songs"), ("artist", "Artists"), ("album", "Albums"),
@@ -153,6 +154,7 @@ class SpotifyAccounts:
         self.cached_home = lru_cache(maxsize=32)(self._home)
         self.cached_liked = lru_cache(maxsize=32)(self._liked)
         self.cached_playlist = lru_cache(maxsize=32)(self._playlist)
+        self.cached_podcast = lru_cache(maxsize=32)(self._podcast)
         self.cached_artist = lru_cache(maxsize=32)(self._artist)
         self.cached_release = lru_cache(maxsize=32)(self._release)
         self.cached_artist_songs = lru_cache(maxsize=32)(self._artist_songs)
@@ -251,6 +253,7 @@ class SpotifyAccounts:
         self.cached_home.cache_clear()
         self.cached_liked.cache_clear()
         self.cached_playlist.cache_clear()
+        self.cached_podcast.cache_clear()
         self.cached_artist.cache_clear()
         self.cached_release.cache_clear()
         self.cached_artist_songs.cache_clear()
@@ -270,6 +273,9 @@ class SpotifyAccounts:
 
     def playlist_tracks(self, browser, identity, offset):
         return self.cached_playlist(browser, identity, offset, int(time.monotonic() // 90))
+
+    def podcast_episodes(self, browser, identity, offset):
+        return self.cached_podcast(browser, identity, offset, int(time.monotonic() // 90))
 
     def artist_catalog(self, browser, identity, offset):
         return self.cached_artist(browser, identity, offset, int(time.monotonic() // 90))
@@ -332,6 +338,9 @@ class SpotifyAccounts:
 
     def _playlist(self, browser, identity, offset, _cache_window):
         return self._authorized(browser, _playlist_page, identity, offset)
+
+    def _podcast(self, browser, identity, offset, _cache_window):
+        return self._authorized(browser, _podcast_page, identity, offset)
 
     def _artist(self, browser, identity, offset, _cache_window):
         return self._authorized(browser, _artist_page, identity, offset)
@@ -458,6 +467,24 @@ def _playlist_page(token, identity, offset):
             raise
         return title, artwork, (), False, False
     return title, artwork, tracks, more, True
+
+
+def _podcast_page(token, identity, offset):
+    path = f"/v1/shows/{identity}"
+    show = _spotify_json("api.spotify.com", path + "?fields=name,images", token=token)
+    page = _spotify_json("api.spotify.com", path + "/episodes?" + urlencode({
+        "limit": PODCAST_PAGE_SIZE, "offset": offset,
+    }), token=token)
+    items = page.get("items")
+    if not isinstance(items, list):
+        raise SpotifyAuthError()
+    dates = {item["id"]: _name(item.get("release_date")) for item in items
+             if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    episodes = tuple((name, episode, artwork, dates[episode])
+                     for name, episode, artwork in _personal_cards(items))
+    total = page.get("total")
+    return (_name(show.get("name")), _artwork_url(show.get("images")), episodes, bool(page.get("next")),
+            total if type(total) is int and total >= 0 else None)
 
 
 def _artist_releases(token, identity, offset, limit):

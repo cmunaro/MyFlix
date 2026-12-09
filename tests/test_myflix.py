@@ -256,10 +256,11 @@ class MyFlixTest(unittest.TestCase):
 
         query = "Artist & song"
         track = recently_played["items"][0]["track"]
+        search_album = {**track["album"], "id": "U" * 22}
         with patch("myflix.spotify._spotify_json", return_value={
                 "tracks": {"items": [track]},
                 "artists": {"items": [{**track["artists"][0], "name": "Artist & Song Radio"}]},
-                "albums": {"items": [{**track["album"], "name": "Ártist & Song"}]},
+                "albums": {"items": [{**search_album, "name": "Ártist & Song"}]},
                 "playlists": {"items": [None, playlists["items"][0]]},
                 "shows": {"items": [{"id": "P" * 22, "name": "Example podcast"}]},
         }) as upstream:
@@ -273,7 +274,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'data-rail data-vertical-rail aria-labelledby="spotify-search-results"', results.data)
         for label in (b"Song", b"Artist", b"Album", b"Playlist", b"Podcast"):
             self.assertIn(b'class="spotify-result-type">' + label + b'</span>', results.data)
-        album_row = results.data.index(b'data-media-id="album:4yP0hdKOZPNshxUOjY0cZj"')
+        album_row = results.data.index(b'data-media-id="album:' + search_album["id"].encode() + b'"')
         artist_row = results.data.index(b'data-media-id="artist:1Xyo4u8uXC1ZmMpatF05PJ"')
         track_row = results.data.index(b'data-media-id="track:0VjIjW4GlUZAMYd2vXMi3b"')
         self.assertLess(album_row, artist_row)
@@ -282,19 +283,61 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'data-spotify-embed="https://open.spotify.com/embed/track/0VjIjW4GlUZAMYd2vXMi3b?', results.data)
         self.assertIn(b'/spotify?artist=1Xyo4u8uXC1ZmMpatF05PJ&amp;q=Artist+%26+song', results.data)
         self.assertIn(b'data-return-url="/spotify?q=Artist+%26+song"', results.data)
-        self.assertIn(b'href="https://open.spotify.com/show/' + b"P" * 22 + b'"', results.data)
+        self.assertIn(b'href="/spotify/podcast/' + b"P" * 22 + b'?q=Artist+%26+song"', results.data)
+        self.assertNotIn(b'target="_blank"', results.data)
         self.assertNotIn(b'aria-label="Quick picks"', results.data)
-        with patch("myflix.spotify._spotify_json", return_value={"albums": {"items": [track["album"]]}}) as upstream:
+        with patch("myflix.spotify._spotify_json", return_value={"albums": {"items": [search_album]}}) as upstream:
             albums = tv.get("/spotify?q=Example&kind=album")
         self.assertEqual(parse_qs(urlsplit(upstream.call_args.args[1]).query)["type"], ["album"])
         self.assertIn(b'<option value="album" selected>Albums</option>', albums.data)
         self.assertIn(b'class="spotify-result-type">Album</span>', albums.data)
         self.assertNotIn(b'class="spotify-result-type">Song</span>', albums.data)
         self.assertIn(b'data-return-url="/spotify?q=Example&amp;kind=album"', albums.data)
+        album_id = search_album["id"]
+        album_url = f"/spotify?album={album_id}&q=Example&kind=album"
+        self.assertIn(album_url.replace("&", "&amp;").encode(), albums.data)
+        self.assertNotIn(b'data-spotify-embed="https://open.spotify.com/embed/album/', albums.data)
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                {**search_album, "tracks": {"items": [track], "next": "next-page", "total": 2}},
+                {"items": [{**track, "id": "T" * 22, "name": "Second album song"}]},
+        ]) as upstream:
+            album_page = tv.get(album_url)
+        self.assertEqual(upstream.call_args.args[1], f"/v1/albums/{album_id}/tracks?limit=50&offset=1")
+        self.assertIn(b'data-rail data-vertical-rail aria-label="Recently played album"', album_page.data)
+        self.assertIn(b"Second album song", album_page.data)
+        self.assertIn(b"Play album", album_page.data)
+        self.assertIn(b'/spotify?q=Example&amp;kind=album" data-tv-back>Back to results', album_page.data)
+        self.assertIn(b'data-return-url="' + album_url.replace("&", "&amp;").encode() + b'"', album_page.data)
+        self.assertIn(b'data-start-embed=""', album_page.data)
+        self.assertNotIn(b"Date added", album_page.data)
         with patch("myflix.spotify._spotify_json", return_value={}):
             self.assertIn(b"No Spotify results found.", tv.get("/spotify?q=missing").data)
         with patch("myflix.spotify._spotify_json", side_effect=SpotifyAuthError(429)):
             self.assertIn(b"Spotify search is busy.", tv.get("/spotify?q=Example").data)
+
+        podcast = "/spotify/podcast/1FaCiqGahURjjO42JOMiyd"
+        episode = "E" * 22
+        payload = {"items": [None, {"id": episode, "name": "A Stories episode", "release_date": "2026-12-09"}],
+                   "next": "next-page", "total": 1110}
+        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "Stories"}, payload,
+                {"name": "Stories"}, {**payload, "next": None}]) as upstream:
+            episodes = tv.get(podcast + "?q=Stories&kind=show")
+            last_page = tv.get(podcast + "/episodes?q=Stories&kind=show&offset=1100")
+        self.assertIn(b"1110 episodes", episodes.data)
+        self.assertIn(b'data-rail data-vertical-rail aria-labelledby="spotify-podcast-episodes"', episodes.data)
+        self.assertIn(b"A Stories episode", episodes.data)
+        self.assertIn(b'data-spotify-page="' + podcast.encode() + b'/episodes?q=Stories&amp;kind=show&amp;offset=25"', episodes.data)
+        self.assertNotIn(b"Oldest episodes", episodes.data)
+        self.assertNotIn(b"Older episodes", episodes.data)
+        self.assertEqual(last_page.status_code, 200)
+        self.assertIn(b'id="spotify-episode-' + episode.encode() + b'"', last_page.data)
+        self.assertNotIn(b'data-next-spotify-page', last_page.data)
+        self.assertEqual(phone.get(podcast + "/episodes").status_code, 401)
+        self.assertEqual(upstream.call_args.args[1], "/v1/shows/1FaCiqGahURjjO42JOMiyd/episodes?limit=25&offset=1100")
+        player = tv.get(podcast, query_string={"q": "Stories", "kind": "show", "offset": 1100, "episode": episode})
+        self.assertIn(b'src="https://open.spotify.com/embed/episode/' + episode.encode() + b'"', player.data)
+        self.assertIn(b'?q=Stories&amp;kind=show&amp;offset=1100#spotify-episode-' + episode.encode() +
+                      b'" data-tv-back data-initial-focus>Back to episodes', player.data)
 
         with patch("myflix.spotify._spotify_json", side_effect=SpotifyAuthError(403)):
             self.assertIn(b"Allow Liked Songs", tv.get("/spotify?collection=liked").data)
@@ -368,7 +411,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(f'href="/spotify?artist={ben_harper}&amp;offset=10">More releases'.encode(), page.data)
         self.assertIn(f'href="/spotify?artist={ben_harper}&amp;release={album_id}"'.encode(), page.data)
         song_feed = f"/spotify/artist/{ben_harper}/songs"
-        self.assertIn(f'data-song-page="{song_feed}"'.encode(), page.data)
+        self.assertIn(f'data-spotify-page="{song_feed}"'.encode(), page.data)
         self.assertLess(page.data.index(b'aria-label="Discography"'), page.data.index(b'id="spotify-artist-songs"'))
         release_path, release_query = upstream.call_args_list[1].args[1].split("?", 1)
         self.assertEqual(release_path, f"/v1/artists/{ben_harper}/albums")
@@ -396,7 +439,7 @@ class MyFlixTest(unittest.TestCase):
                 releases, {**album, "tracks": {**first_tracks, "total": 3}}, final_tracks]) as upstream:
             page = tv.get(song_feed)
         self.assertEqual(page.status_code, 200)
-        self.assertIn(f'data-next-song-page="{song_feed}?song_offset=1"'.encode(), page.data)
+        self.assertIn(f'data-next-spotify-page="{song_feed}?song_offset=1"'.encode(), page.data)
         self.assertIn(b'id="spotify-song-11dFghVXANMlKmJXsNCbNl"', page.data)
         self.assertIn(b">Another artist song<", page.data)
         self.assertNotIn(b"Other artist", page.data)
@@ -596,6 +639,17 @@ class MyFlixTest(unittest.TestCase):
             self.assertNotIn(b'data-media-id="discover-weekly"', home)
             self.assertIn(b'id="spotify-pair-qr"', tv.get("/spotify/account?reconnect=1").data)
             upstream.assert_not_called()
+
+    def test_spotify_podcast_embeds_player_and_returns_to_search(self):
+        identity = "P" * 22
+        response = self.client.get(f"/spotify/podcast/{identity}?q=example&kind=show")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("frame-src https://open.spotify.com;", response.headers["Content-Security-Policy"])
+        self.assertIn(b'src="https://open.spotify.com/embed/show/' + identity.encode() + b'"', response.data)
+        self.assertIn(b'href="/spotify?q=example&amp;kind=show" data-tv-back data-initial-focus>Back to results', response.data)
+        self.assertNotIn(b'id="spotify-player-screen"', response.data)
+        self.assertEqual(self.client.get("/spotify/podcast/not-a-spotify-id").status_code, 404)
+        self.assertEqual(self.client.get(f"/spotify/podcast/{identity}?episode=invalid").status_code, 404)
 
     def test_spotify_category_filters_shelves_and_returns_from_player(self):
         response = self.client.get("/spotify?category=album")

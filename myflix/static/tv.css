@@ -186,6 +186,8 @@
 .spotify-search-form select { padding: 12px; color: #fff; background: #222; border: 1px solid #888; border-radius: 3px; }
 .spotify-search-form select:focus { outline: 4px solid white; outline-offset: 5px; }
 .spotify-result-type { flex: 0 0 5.5em; color: #b7c8bf; font-size: 15px; text-align: right; }
+.spotify-podcast-player { display: block; width: 100%; margin-top: 16px; border: 0; border-radius: 12px; }
+.spotify-podcast-player:focus { outline: 4px solid white; outline-offset: 4px; }
 .spotify-account-link {
   max-width: 22vw;
   margin-left: auto;
@@ -293,7 +295,8 @@
 .spotify-card { flex-basis: calc(15% - 18px); padding: 6px; border-radius: 8px; }
 .spotify-card:focus { background: #2b3c34; }
 .spotify-release-page { flex: 0 0 auto; align-self: center; }
-#spotify-songs-next[hidden] { display: none; }
+[data-spotify-page][hidden] { display: none; }
+.spotify-episode-loader:not([data-retry]) { opacity: 0; }
 .spotify-card .tile-picture { height: 0; padding: 0 0 100%; border-radius: 6px; background: #29312d; }
 .spotify-card .tile-picture::after { display: none; }
 .spotify-card .tile-picture img { position: absolute; top: 0; left: 0; }

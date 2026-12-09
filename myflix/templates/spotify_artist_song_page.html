@@ -1,6 +1,6 @@
 {% from "spotify_track_rows.html" import track_row with context %}
 {% if more %}
-<span data-next-song-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset + 1) }}"></span>
+<span data-next-spotify-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset + 1, q=search_query or none, kind=search_kind) }}"></span>
 {% endif %}
 {% for track in tracks %}
 {{ track_row(track, song_offset) }}

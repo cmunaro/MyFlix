@@ -9,7 +9,7 @@
 {% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='auto-next-track') }}" defer></script>{% endif %}
 <script src="{{ url_for('static', filename='spotify.js', v='auto-next-track') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
-<script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='spotify-search-types') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
@@ -33,11 +33,13 @@
 {% elif kind == 'release' %}
   {% set destination = url_for('spotify', category=category, artist=artist, release=identity, offset=track_offset, q=search_query or none, kind=search_kind) %}
 {% elif kind == 'show' %}
-  {% set destination = 'https://open.spotify.com/show/' ~ identity %}
+  {% set destination = url_for('spotify_podcast', identity=identity, q=search_query or none, kind=search_kind) %}
+{% elif kind == 'album' and result_type %}
+  {% set destination = url_for('spotify', album=identity, q=search_query or none, kind=search_kind) %}
 {% else %}
   {% set destination = url_for('spotify', category=category, q=search_query or none, kind=search_kind, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) %}
 {% endif %}
-<a class="{% if result_type %}spotify-track-row spotify-track-line{% else %}tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}{% endif %}" href="{{ destination }}" data-card data-media-id="{{ kind ~ ':' ~ identity if result_type else identity }}"{% if kind == 'show' %} target="_blank" rel="noopener noreferrer"{% endif %}{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}{% if kind in ('track', 'album') or direct_playlist %} {{ playback(kind, identity) }}{% endif %}>
+<a class="{% if result_type %}spotify-track-row spotify-track-line{% else %}tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}{% endif %}" href="{{ destination }}" data-card data-media-id="{{ kind ~ ':' ~ identity if result_type else identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}{% if kind == 'track' or (kind == 'album' and not result_type) or direct_playlist %} {{ playback(kind, identity) }}{% endif %}>
   {% if result_type %}
   <span class="spotify-track-name">
     {% if artwork %}<img class="spotify-track-art" src="{{ artwork }}" alt="" loading="lazy">{% else %}<span class="spotify-track-art" aria-hidden="true"></span>{% endif %}
@@ -77,10 +79,10 @@
   <section class="spotify-tracklist" aria-labelledby="spotify-songs-title">
     <h2 id="spotify-songs-title">Songs</h2>
     {{ track_headings() }}
-    <div id="spotify-artist-songs" data-rail data-vertical-rail aria-label="Songs"></div>
-    <p id="spotify-songs-status" class="spotify-list-notice" role="status" hidden></p>
+    <div id="spotify-artist-songs" data-spotify-list="songs" data-rail data-vertical-rail aria-label="Songs"></div>
+    <p data-spotify-list-status class="spotify-list-notice" role="status" hidden></p>
     <button id="spotify-songs-next" type="button" class="button secondary" data-after-rails
-            data-song-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind) }}">Load more songs</button>
+            data-spotify-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind) }}">Load more songs</button>
   </section>
   {% endif %}
   {% else %}
@@ -161,7 +163,7 @@
   {% endfor %}
   {% endif %}
 
-  {% if not collection and not playlist and not artist and not searching %}
+  {% if not collection and not playlist and not artist and not album and not searching %}
   <form class="tv-search spotify-link-form" method="get" action="{{ url_for('spotify') }}">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label for="spotify-link">Open a Spotify link</label>
@@ -184,7 +186,7 @@
         {% if full_playback and request.args.get('diagnose') == '1' %}data-diagnostics-url="{{ url_for('spotify_playback_diagnostics') }}"{% endif %}
         data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"
         data-start-embed="{{ embed_url }}" data-start-details="{{ player_details_url }}"
-        data-return-url="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind, _anchor=song_anchor) }}">
+        data-return-url="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind, _anchor=song_anchor) }}">
   <button id="spotify-close" class="button secondary" type="button">Back</button>
   <div class="spotify-now-visual">
     <span aria-hidden="true">♫</span>
@@ -214,7 +216,7 @@
     <div class="spotify-player-feedback">
       {% if not relay_ticket %}<span id="spotify-playback-mode">Spotify preview</span>{% endif %}
       {% if spotify_https_origin %}
-      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, q=search_query or none, kind=search_kind) }}">Full playback</a>
+      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, q=search_query or none, kind=search_kind) }}">Full playback</a>
       {% elif not full_playback %}
       <a class="spotify-full-link" href="{{ url_for('spotify_account', reconnect=1) }}">Enable full playback</a>
       {% endif %}

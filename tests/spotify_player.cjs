@@ -111,3 +111,60 @@ album.state(10000);
 album.clock(10000);
 assert.equal(album.actions.length, 1, 'Spotify advances its own album playback');
 console.log('Spotify autoplay passed: TV audio clock, queue order, pause, repeat and album playback.');
+
+const pagination = fs.readFileSync('myflix/static/spotify-artist.js', 'utf8');
+const requests = [];
+const paginationEvents = {};
+const attributes = {'data-spotify-page': '/episodes?offset=25'};
+let nearBottom = false;
+const episodeLoader = {
+  getAttribute: name => attributes[name],
+  setAttribute(name, value) { attributes[name] = value; },
+  removeAttribute(name) { delete attributes[name]; },
+  getBoundingClientRect: () => ({top: nearBottom ? 650 : 1600}),
+  addEventListener(name, callback) { paginationEvents[name] = callback; }
+};
+const episodeStatus = {};
+const episodeRail = {
+  children: [],
+  getAttribute: () => 'episodes',
+  appendChild(row) { this.children.push(row); }
+};
+const paginationDocument = {
+  activeElement: null,
+  getElementById: () => null,
+  addEventListener() {},
+  querySelector(selector) {
+    return {'[data-spotify-list]': episodeRail, '[data-spotify-page]': episodeLoader,
+      '[data-spotify-list-status]': episodeStatus}[selector];
+  },
+  createElement() { return {querySelector: () => null, querySelectorAll: () => [episodeRow]}; }
+};
+const episodeRow = {
+  id: 'spotify-episode-' + 'E'.repeat(22),
+  querySelector: () => null,
+  focus() { paginationDocument.activeElement = this; }
+};
+class PageRequest {
+  open(method, url) { this.url = url; }
+  send() { requests.push(this); }
+  finish(status) { this.status = status; this.readyState = 4; this.onreadystatechange(); }
+}
+vm.runInNewContext(pagination, {document: paginationDocument, location: {hash: ''}, XMLHttpRequest: PageRequest,
+  window: {innerHeight: 720, addEventListener(name, callback) { paginationEvents[name] = callback; }}});
+assert.equal(requests.length, 0, 'Wait until the bottom is close');
+nearBottom = true;
+paginationEvents.scroll();
+paginationEvents.scroll();
+assert.equal(requests.length, 1, 'Load automatically and avoid duplicate requests');
+assert.equal(requests[0].url, '/episodes?offset=25');
+requests[0].finish(502);
+assert.equal(episodeLoader.textContent, 'Retry loading episodes');
+paginationEvents.scroll();
+assert.equal(requests.length, 1, 'Require an explicit retry after an error');
+paginationDocument.activeElement = episodeLoader;
+paginationEvents.click();
+requests[1].finish(200);
+assert.deepEqual(episodeRail.children, [episodeRow]);
+assert.equal(paginationDocument.activeElement, episodeRow, 'Move TV focus to the first newly loaded episode');
+assert.equal(episodeLoader.hidden, true, 'Stop loading at the end of the catalog');

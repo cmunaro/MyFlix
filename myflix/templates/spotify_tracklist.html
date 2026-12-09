@@ -10,17 +10,18 @@
     <div>
       <h1 id="spotify-tracklist-title">{{ list_title }}</h1>
       <div class="spotify-list-actions" data-focus-row>
-        {% if playlist or artist %}
-        {% set play_kind = 'playlist' if playlist else 'album' if release else 'artist' %}
-        {% set play_url = 'https://open.spotify.com/' ~ play_kind ~ '/' ~ (playlist or release or artist) %}
-        <a class="button play" href="{{ url_for('spotify', category=category, playlist=playlist, artist=artist, release=release, offset=track_offset, q=search_query or none, kind=search_kind, play=1, link=play_url) }}" {{ playback(play_kind, playlist or release or artist) }} data-initial-focus>Play {{ play_kind }}</a>
+        {% if playlist or artist or album %}
+        {% set play_kind = 'playlist' if playlist else 'album' if release or album else 'artist' %}
+        {% set play_id = playlist or release or album or artist %}
+        {% set play_url = 'https://open.spotify.com/' ~ play_kind ~ '/' ~ play_id %}
+        <a class="button play" href="{{ url_for('spotify', category=category, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, q=search_query or none, kind=search_kind, play=1, link=play_url) }}" {{ playback(play_kind, play_id) }} data-initial-focus>Play {{ play_kind }}</a>
         {% endif %}
         {% if collection_consent %}
-        <a class="button" href="{{ url_for('spotify_account', reconnect=1) }}"{% if not playlist and not artist %} data-initial-focus{% endif %}>
+        <a class="button" href="{{ url_for('spotify_account', reconnect=1) }}"{% if not playlist and not artist and not album %} data-initial-focus{% endif %}>
           {% if not spotify_profile %}Sign in{% elif collection == 'liked' %}Allow Liked Songs{% else %}Connect library{% endif %}
         </a>
         {% endif %}
-        <a class="button secondary" href="{{ url_for('spotify', category=category, artist=artist if release else none, offset=track_offset if release else none, q=search_query or none, kind=search_kind) }}" data-tv-back{% if not playlist and not artist and not tracks and not collection_consent %} data-initial-focus{% endif %}>{{ 'Back to artist' if release else 'Back to results' if search_query else 'Back to browse' }}</a>
+        <a class="button secondary" href="{{ url_for('spotify', category=category, artist=artist if release else none, offset=track_offset if release else none, q=search_query or none, kind=search_kind) }}" data-tv-back{% if not playlist and not artist and not album and not tracks and not collection_consent %} data-initial-focus{% endif %}>{{ 'Back to artist' if release else 'Back to results' if search_query else 'Back to browse' }}</a>
       </div>
     </div>
   </div>

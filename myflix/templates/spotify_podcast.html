@@ -1,0 +1,46 @@
+{% extends 'spotify.html' %}
+{% block title %}{{ title or 'Podcast' }} · MyFlix{% endblock %}
+{% block scripts %}
+{% if episodes or more %}<script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>{% endif %}
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+{% from 'spotify_podcast_episode_rows.html' import episode_rows with context %}
+<div class="spotify-content spotify-browse">
+  <section class="spotify-tracklist" aria-label="Spotify podcast">
+    {% if title %}
+    <div class="spotify-list-heading">
+      {% if artwork %}<img class="spotify-list-cover" src="{{ artwork }}" alt="">{% endif %}
+      <div><h1>{{ title }}</h1>{% if total is not none %}<span>{{ total }} episodes</span>{% endif %}</div>
+    </div>
+    {% endif %}
+    <div class="spotify-list-actions" data-focus-row>
+      {% if episode %}
+      <a class="button secondary" href="{{ url_for('spotify_podcast', identity=identity, q=search_query or none, kind=search_kind, offset=offset or none, _anchor='spotify-episode-' ~ episode) }}" data-tv-back data-initial-focus>Back to episodes</a>
+      {% else %}
+      <a class="button secondary" href="{{ url_for('spotify', q=search_query or none, kind=search_kind if search_query else none) }}" data-tv-back data-initial-focus>{{ 'Back to results' if search_query else 'Back to Spotify' }}</a>
+      {% if offset %}
+      <a class="button secondary" href="{{ url_for('spotify_podcast', identity=identity, q=search_query or none, kind=search_kind, offset=[0, offset - page_size]|max or none) }}">Newer episodes</a>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+    {% if episodes or more %}
+    <h2 id="spotify-podcast-episodes">Episodes</h2>
+    <div data-rail data-vertical-rail aria-labelledby="spotify-podcast-episodes" data-spotify-list="episodes">
+      {{ episode_rows() }}
+    </div>
+    <p data-spotify-list-status class="spotify-list-notice" role="status" hidden></p>
+    <button type="button" class="button secondary spotify-episode-loader" data-after-rails
+            data-spotify-page="{{ url_for('spotify_podcast_episodes', identity=identity, q=search_query or none, kind=search_kind, offset=offset + page_size) if more else '' }}"{% if not more %} hidden{% endif %}>Load more episodes</button>
+    {% elif not episode and not notice %}
+    <p role="status">No episodes on this page.</p>
+    {% endif %}
+    {% if episode or notice %}
+    <iframe class="spotify-podcast-player" title="Spotify podcast player" tabindex="0" data-remote-frame
+            height="352" allow="encrypted-media; autoplay"
+            src="https://open.spotify.com/embed/{{ 'episode/' ~ episode if episode else 'show/' ~ identity }}"></iframe>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

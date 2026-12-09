@@ -112,7 +112,7 @@
   }
   function controls() {
     var playbackScreen = document.querySelector('[data-playback-screen]:not([hidden])');
-    return array((playbackScreen || document).querySelectorAll('a,button,input,select,summary,video')).filter(function (el) {
+    return array((playbackScreen || document).querySelectorAll('a,button,input,select,summary,video,iframe[data-remote-frame]')).filter(function (el) {
       return !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.offsetWidth && el.offsetHeight;
     });
   }
