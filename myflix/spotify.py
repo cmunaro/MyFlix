@@ -7,6 +7,7 @@ import logging
 import re
 import secrets
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -31,6 +32,8 @@ SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
 # Spotify Development Mode limits artist release requests to ten items.
 RELEASE_PAGE_SIZE = 10
+SEARCH_TYPES = (("track", "Songs"), ("artist", "Artists"), ("album", "Albums"),
+                ("playlist", "Playlists"), ("show", "Podcasts"))
 
 
 @dataclass(frozen=True)
@@ -255,6 +258,9 @@ class SpotifyAccounts:
 
     def home(self, browser):
         return self.cached_home(browser, int(time.monotonic() // 90))
+
+    def search(self, browser, query, kind):
+        return self._authorized(browser, _search, query, kind)
 
     def home_snapshot(self):
         return _home_snapshot(Path(self.database).with_name("spotify-home.json"))
@@ -531,6 +537,58 @@ class SpotifyShelf:
     cards: tuple
     notice: str = ""
     reconnect: bool = False
+
+
+@dataclass(frozen=True)
+class SpotifySearchResult:
+    kind: str
+    title: str
+    identity: str
+    artwork: str
+    subtitle: str = ""
+
+
+def _search_words(value):
+    value = unicodedata.normalize("NFKD", value.casefold())
+    return re.findall(r"[^\W_]+", "".join(char for char in value if not unicodedata.combining(char)))
+
+
+def _search_rank(result, query_words, position):
+    title_words = _search_words(result.title)
+    if title_words == query_words:
+        return 0, 0, position
+    if title_words[:len(query_words)] == query_words:
+        return 1, 0, position
+    title_matches = len(set(query_words).intersection(title_words))
+    subtitle_matches = len(set(query_words).intersection(_search_words(result.subtitle)))
+    return 2, -title_matches, -subtitle_matches, position
+
+
+def _search(token, query, kind):
+    kinds = tuple((name, title) for name, title in SEARCH_TYPES if not kind or name == kind)
+    path = "/v1/search?" + urlencode({"q": query, "type": ",".join(name for name, _ in kinds), "limit": 10})
+    result = _spotify_json("api.spotify.com", path, token=token)
+
+    def items(name):
+        page = result.get(name + "s")
+        entries = page.get("items") if isinstance(page, dict) else None
+        return entries[:10] if isinstance(entries, list) else ()
+
+    query_words = _search_words(query)
+    ranked = []
+    for name, _ in kinds:
+        entries = items(name)
+        if name == "track":
+            matches = [SpotifySearchResult(name, track.title, track.identity, track.artwork, track.artists)
+                       for track in _track_rows([{"track": item} for item in entries], 0)]
+        else:
+            details = {item["id"]: item for item in entries
+                       if isinstance(item, dict) and isinstance(item.get("id"), str)}
+            matches = [SpotifySearchResult(name, title, identity, artwork,
+                        _artist_names(details[identity].get("artists")) or _name(details[identity].get("publisher")))
+                       for title, identity, artwork in _personal_cards(entries)]
+        ranked.extend((_search_rank(match, query_words, position), match) for position, match in enumerate(matches))
+    return tuple(match for _, match in sorted(ranked, key=lambda entry: entry[0]))
 
 
 def _home_snapshot(path):

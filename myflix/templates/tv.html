@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ session.csrf }}">
   <title>{% block title %}MyFlix{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='tv.css', v='spotify-shelf-notice') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='tv.css', v='spotify-search-results') }}">
   <script src="{{ url_for('static', filename='tv.js', v='fullscreen-player') }}" defer></script>
   {% if request.endpoint == 'home' %}
   <script src="{{ url_for('static', filename='notifications.js') }}" defer></script>
@@ -14,16 +14,15 @@
 </head>
 <body class="{% block body_class %}tv-browse{% endblock %}">
   {% block header %}
-  <header class="tv-header">
+  <header class="tv-header"{% if request.endpoint == 'spotify' %} data-focus-row{% endif %}>
     <a class="wordmark" href="/" aria-label="MyFlix home">MYFLIX</a>
     {% set spotify_view = request.endpoint in ('spotify', 'spotify_account') %}
-    <a class="spotify-tab" href="{{ url_for('spotify') }}" aria-label="Spotify"{% if spotify_view %} aria-current="page"{% endif %}>
+    <a class="spotify-tab" href="{{ url_for('spotify') }}" aria-label="Spotify"{% if spotify_view %} aria-current="page"{% endif %}{% if request.endpoint == 'spotify' and (searching or category and not list_title) %} data-tv-back{% endif %}>
       <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
         <circle cx="16" cy="16" r="15" fill="currentColor"/>
         <path d="M7.5 12c5.9-1.6 12.2-.9 17.4 2.2M9 17c4.9-1.2 10.1-.6 14.3 1.8M10.2 21.3c4-.9 8.1-.4 11.6 1.5" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round"/>
       </svg>
     </a>
-    {% block header_navigation %}{% endblock %}
     {% if not spotify_view %}
     <a class="search-toggle" href="/?search=1" aria-label="Search library">⌕</a>
     {% if request.endpoint == 'home' %}

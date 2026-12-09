@@ -29,7 +29,7 @@ from .matroska import HeaderOverlay, seekable_header
 from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
-    BROWSE_SHELVES, RELEASE_PAGE_SIZE, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
+    BROWSE_SHELVES, RELEASE_PAGE_SIZE, SEARCH_TYPES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, SpotifyShelf, home_quick_picks, public_playlist_header,
 )
 from .spotify_relay import RelayBusy, SpotifyRelay
@@ -577,6 +577,7 @@ def create_app(config=None):
             abort(401)
         song_offset = max(0, request.args.get("song_offset", 0, type=int))
         category = request.args.get("category")
+        search_query, search_kind = spotify_search_context()
         track_offset = request.args.get("offset", type=int)
         try:
             tracks, more = spotify_pairs.artist_songs(grant, artist, song_offset)
@@ -584,7 +585,8 @@ def create_app(config=None):
             abort(401 if error.status == 401 else 502)
         return render_template(
             "spotify_artist_song_page.html", tracks=tracks, artist=artist, category=category,
-            song_offset=song_offset, track_offset=track_offset, more=more,
+            song_offset=song_offset, track_offset=track_offset, more=more, search_query=search_query,
+            search_kind=search_kind,
         )
 
     @app.get("/spotify/player/<kind>/<identity>")
@@ -619,9 +621,15 @@ def create_app(config=None):
                 return jsonify(error="Reconnect Spotify to manage Liked Songs."), 403
             return jsonify(error="Spotify couldn’t check or update Liked Songs."), 502
 
+    def spotify_search_context():
+        query = request.args.get("q", "").strip()[:200]
+        kind = request.args.get("kind")
+        return query, kind if any(name == kind for name, _ in SEARCH_TYPES) else None
+
     @app.get("/spotify")
     def spotify():
         link = request.args.get("link", "").strip()
+        search_query, search_kind = spotify_search_context()
         collection = request.args.get("collection")
         if collection not in ("liked", "discover-weekly"):
             collection = None
@@ -634,6 +642,7 @@ def create_app(config=None):
         artist = artist if not (collection or playlist) and re.fullmatch(r"[a-zA-Z0-9]{22}", artist) else None
         release = request.args.get("release", "")
         release = release if artist and re.fullmatch(r"[a-zA-Z0-9]{22}", release) else None
+        searching = ("q" in request.args or "search" in request.args) and not (collection or playlist or artist)
         song_offset = request.args.get("song_offset", type=int) if artist and not release else None
         song_anchor = None
         offset = max(0, request.args.get("offset", 0, type=int)) if playlist or artist or collection == "liked" else 0
@@ -648,7 +657,8 @@ def create_app(config=None):
             if match:
                 kind, identity = match.groups()
                 if kind in ("playlist", "artist") and request.args.get("play") != "1":
-                    return redirect(url_for("spotify", category=category, **{kind: identity}))
+                    return redirect(url_for("spotify", category=category, q=search_query or None,
+                                            kind=search_kind, **{kind: identity}))
                 if kind == "track" and song_offset is not None:
                     song_anchor = f"spotify-song-{identity}"
                 embed_url = f"https://open.spotify.com/embed/{kind}/{identity}?utm_source=iframe-api"
@@ -666,7 +676,21 @@ def create_app(config=None):
         tracks, more_tracks, collection_consent = (), False, False
         list_title, list_artwork = "", ""
         releases, more_releases = (), False
-        if collection == "liked":
+        search_results = ()
+        if searching:
+            if not grant:
+                browse_notice = "Sign in to search Spotify."
+            elif search_query:
+                try:
+                    search_results = spotify_pairs.search(grant, search_query, search_kind)
+                    if not search_results:
+                        browse_notice = "No Spotify results found."
+                except SpotifyAuthError as auth_error:
+                    reconnect = auth_error.status == 401
+                    browse_notice = ("Reconnect Spotify to search." if reconnect else
+                                     "Spotify search is busy. Try again shortly." if auth_error.status == 429 else
+                                     "Spotify couldn’t load search results. Try again.")
+        elif collection == "liked":
             list_title = "Liked Songs"
             if not grant:
                 browse_notice = "Connect Spotify to see your Liked Songs."
@@ -745,7 +769,7 @@ def create_app(config=None):
                 if not reconnect:
                     browse_notice = "Spotify activity is temporarily unavailable."
         snapshot_picks = ()
-        if grant and not category and not list_title:
+        if grant and not category and not list_title and not searching:
             snapshot_picks, snapshot_shelves = spotify_pairs.home_snapshot()
             snapshot_titles = {shelf.title for shelf in snapshot_shelves}
             personal_shelves = snapshot_shelves + tuple(
@@ -758,13 +782,15 @@ def create_app(config=None):
                 cards = tuple(card for card in shelf.cards if card[0] == category)
                 if cards:
                     shelves.append(SpotifyShelf(shelf.title, cards))
-        shelves.extend(SpotifyShelf(heading, tuple((kind, *item) for item in items))
-                       for heading, kind, items in BROWSE_SHELVES if not category or kind == category)
+        if not searching:
+            shelves.extend(SpotifyShelf(heading, tuple((kind, *item) for item in items))
+                           for heading, kind, items in BROWSE_SHELVES if not category or kind == category)
         quick_picks = ((("collection", "Liked Songs", "liked", ""), *snapshot_picks) if snapshot_picks
                        else home_quick_picks(bool(name), discover, suggestions))
         featured = next((pick for pick in quick_picks if pick[3]), quick_picks[0])
         return render_template(
-            "spotify.html", categories=BROWSE_SHELVES, shelves=shelves,
+            "spotify.html", shelves=shelves, searching=searching, search_query=search_query, search_results=search_results,
+            search_types=SEARCH_TYPES, search_kind=search_kind,
             quick_picks=quick_picks, featured=featured, category=category, embed_url=embed_url,
             player_details_url=player_details_url,
             full_playback=full_playback, relay_ticket=relay_ticket,

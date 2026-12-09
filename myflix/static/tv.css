@@ -178,14 +178,14 @@
 .widevine-test video { display: block; width: 100%; max-width: 640px; height: 42vh; background: #000; }
 .spotify-browse { background: linear-gradient(#1a2721 0, #151d19 285px, #141414 560px); }
 .spotify-browse-notice { margin: 0 4% 12px; color: var(--muted); font-size: 17px; }
-.tv-header .spotify-filters { margin: 0 auto; justify-content: center; }
-.tv-header .spotify-filters a {
-  margin: 0 4px;
-  padding: 8px 14px;
-  border-bottom: 2px solid transparent;
-  font-size: 18px;
-}
-.tv-header .spotify-filters a[aria-current] { color: #d3efde; border-color: #9bd6b2; }
+.spotify-search-link { display: flex; padding: 8px; margin-left: auto; }
+.spotify-search-link + .spotify-account-link { margin-left: 12px; }
+.spotify-search-form { padding-top: 12px; }
+.spotify-search-form > div { display: flex; gap: 12px; align-items: center; }
+.spotify-search-form input { min-width: 0; }
+.spotify-search-form select { padding: 12px; color: #fff; background: #222; border: 1px solid #888; border-radius: 3px; }
+.spotify-search-form select:focus { outline: 4px solid white; outline-offset: 5px; }
+.spotify-result-type { flex: 0 0 5.5em; color: #b7c8bf; font-size: 15px; text-align: right; }
 .spotify-account-link {
   max-width: 22vw;
   margin-left: auto;
@@ -410,10 +410,8 @@
   .spotify-picks .spotify-shortcut { flex-basis: 30%; }
 }
 @media (max-width: 650px) {
-  .spotify-view .tv-header { height: 110px; }
-  .spotify-content { padding-top: 122px; }
-  .tv-header .spotify-filters { justify-content: flex-start; }
-  .tv-header .spotify-filters a { padding: 5px 8px; font-size: 14px; }
+  .spotify-view .tv-header { flex-wrap: nowrap; padding-top: 0; }
+  .spotify-search-form > div { flex-wrap: wrap; }
   .spotify-account-link { max-width: 35vw; padding: 6px 12px; font-size: 15px; }
   .spotify-content .spotify-feature h1 { font-size: 34px; letter-spacing: -1px; }
   .spotify-feature { min-height: 120px; }

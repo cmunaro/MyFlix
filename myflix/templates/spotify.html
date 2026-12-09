@@ -1,5 +1,6 @@
 {% extends 'tv.html' %}
 {% from 'spotify_play_link.html' import playback %}
+{% from 'spotify_track_rows.html' import track_headings with context %}
 {% block title %}Spotify · MyFlix{% endblock %}
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
@@ -9,42 +10,47 @@
 <script src="{{ url_for('static', filename='spotify.js', v='auto-next-track') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
-<script src="{{ url_for('static', filename='spotify-browse.js', v='tv-playback-start') }}" defer></script>
-{% endblock %}
-{% block header_navigation %}
-<nav class="spotify-filters" aria-label="Browse Spotify" data-focus-row>
-  <a href="{{ url_for('spotify') }}"{% if not category and not list_title %} aria-current="page" data-initial-focus{% elif not list_title %} data-tv-back{% endif %}>Home</a>
-  {% for heading, kind, items in categories %}
-  <a href="{{ url_for('spotify', category=kind) }}"{% if category == kind %} aria-current="page" data-initial-focus{% endif %}>{{ heading }}</a>
-  {% endfor %}
-</nav>
+<script src="{{ url_for('static', filename='spotify-browse.js', v='spotify-search-types') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
+<a class="spotify-search-link" href="{{ url_for('spotify', search=1) }}" aria-label="Search Spotify" title="Search Spotify">
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+</a>
 <a class="spotify-account-link" href="{{ url_for('spotify_account', reconnect=1 if spotify_reconnect else none) }}"{% if spotify_profile and not spotify_reconnect %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
   {{ 'Connect library' if spotify_reconnect else spotify_profile or 'Sign in' }}
 </a>
 {% endblock %}
-{% macro card(kind, title, identity, artwork, shortcut=false, play_playlist=false) %}
+{% macro card(kind, title, identity, artwork, shortcut=false, play_playlist=false, result_type='', subtitle='') %}
 {% set direct_playlist = kind == 'playlist' and play_playlist %}
 {% if kind == 'collection' %}
   {% set destination = url_for('spotify', collection=identity) %}
 {% elif direct_playlist %}
   {% set destination = url_for('spotify', category=category, play=1, link='https://open.spotify.com/playlist/' ~ identity) %}
 {% elif kind == 'playlist' %}
-  {% set destination = url_for('spotify', category=category, playlist=identity) %}
+  {% set destination = url_for('spotify', category=category, playlist=identity, q=search_query or none, kind=search_kind) %}
 {% elif kind == 'artist' %}
-  {% set destination = url_for('spotify', category=category, artist=identity) %}
+  {% set destination = url_for('spotify', category=category, artist=identity, q=search_query or none, kind=search_kind) %}
 {% elif kind == 'release' %}
-  {% set destination = url_for('spotify', category=category, artist=artist, release=identity, offset=track_offset) %}
+  {% set destination = url_for('spotify', category=category, artist=artist, release=identity, offset=track_offset, q=search_query or none, kind=search_kind) %}
+{% elif kind == 'show' %}
+  {% set destination = 'https://open.spotify.com/show/' ~ identity %}
 {% else %}
-  {% set destination = url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) %}
+  {% set destination = url_for('spotify', category=category, q=search_query or none, kind=search_kind, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) %}
 {% endif %}
-<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ destination }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}{% if kind in ('track', 'album') or direct_playlist %} {{ playback(kind, identity) }}{% endif %}>
+<a class="{% if result_type %}spotify-track-row spotify-track-line{% else %}tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}{% endif %}" href="{{ destination }}" data-card data-media-id="{{ kind ~ ':' ~ identity if result_type else identity }}"{% if kind == 'show' %} target="_blank" rel="noopener noreferrer"{% endif %}{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}{% if kind in ('track', 'album') or direct_playlist %} {{ playback(kind, identity) }}{% endif %}>
+  {% if result_type %}
+  <span class="spotify-track-name">
+    {% if artwork %}<img class="spotify-track-art" src="{{ artwork }}" alt="" loading="lazy">{% else %}<span class="spotify-track-art" aria-hidden="true"></span>{% endif %}
+    <span class="spotify-track-text"><strong>{{ title }}</strong>{% if subtitle %}<span>{{ subtitle }}</span>{% endif %}</span>
+  </span>
+  <span class="spotify-result-type">{{ result_type }}</span>
+  {% else %}
   <div class="tile-picture{% if not artwork %} spotify-placeholder{% endif %}">
     <img {% if artwork %}src="{{ artwork }}"{% else %}hidden{% endif %} alt=""{% if not shortcut %} loading="lazy"{% endif %}>
     {% if not artwork %}<span aria-hidden="true">{{ '♥' if identity == 'liked' else '♫' if kind == 'collection' else title[0] }}</span>{% endif %}
   </div>
   <div class="tile-caption"><strong>{{ title }}</strong></div>
+  {% endif %}
 </a>
 {% endmacro %}
 {% block content %}
@@ -59,30 +65,55 @@
       {{ card('release', title, identity, artwork) }}
       {% endfor %}
       {% if track_offset %}
-      <a class="button secondary spotify-release-page" data-card data-media-id="earlier-releases" href="{{ url_for('spotify', category=category, artist=artist, offset=[0, track_offset - release_page_size]|max or none) }}">Earlier releases</a>
+      <a class="button secondary spotify-release-page" data-card data-media-id="earlier-releases" href="{{ url_for('spotify', category=category, artist=artist, offset=[0, track_offset - release_page_size]|max or none, q=search_query or none, kind=search_kind) }}">Earlier releases</a>
       {% endif %}
       {% if more_releases %}
-      <a class="button secondary spotify-release-page" data-card data-media-id="more-releases" href="{{ url_for('spotify', category=category, artist=artist, offset=(track_offset or 0) + release_page_size) }}">More releases</a>
+      <a class="button secondary spotify-release-page" data-card data-media-id="more-releases" href="{{ url_for('spotify', category=category, artist=artist, offset=(track_offset or 0) + release_page_size, q=search_query or none, kind=search_kind) }}">More releases</a>
       {% endif %}
     </div>
   </section>
   {% endif %}
   {% if artist and not release and releases %}
-  {% from "spotify_track_rows.html" import track_headings with context %}
   <section class="spotify-tracklist" aria-labelledby="spotify-songs-title">
     <h2 id="spotify-songs-title">Songs</h2>
     {{ track_headings() }}
     <div id="spotify-artist-songs" data-rail data-vertical-rail aria-label="Songs"></div>
     <p id="spotify-songs-status" class="spotify-list-notice" role="status" hidden></p>
     <button id="spotify-songs-next" type="button" class="button secondary" data-after-rails
-            data-song-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset) }}">Load more songs</button>
+            data-song-page="{{ url_for('spotify_artist_songs', artist=artist, category=category, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind) }}">Load more songs</button>
   </section>
   {% endif %}
   {% else %}
+  {% if searching %}
+  <form class="tv-search spotify-search-form" method="get" action="{{ url_for('spotify') }}" data-focus-row>
+    <label for="spotify-search">Search Spotify</label>
+    <div>
+      <input id="spotify-search" type="search" name="q" value="{{ search_query }}" placeholder="Songs, artists, albums, playlists, podcasts" maxlength="200" autocomplete="off" required data-remote-edit data-initial-focus>
+      <select name="kind" aria-label="Spotify result type" data-remote-edit>
+        <option value="">All results</option>
+        {% for kind, label in search_types %}
+        <option value="{{ kind }}"{% if search_kind == kind %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button>Search</button>
+    </div>
+  </form>
+  {% endif %}
   {% if spotify_browse_notice %}
   <p class="spotify-browse-notice" role="status">{{ spotify_browse_notice }}</p>
   {% endif %}
-  {% if not category %}
+  {% if search_results %}
+  {% set result_types = {'track': 'Song', 'artist': 'Artist', 'album': 'Album', 'playlist': 'Playlist', 'show': 'Podcast'} %}
+  <section class="spotify-tracklist" aria-labelledby="spotify-search-results">
+    <h2 id="spotify-search-results">Search results</h2>
+    <div data-rail data-vertical-rail aria-labelledby="spotify-search-results">
+      {% for result in search_results %}
+      {{ card(result.kind, result.title, result.identity, result.artwork, result_type=result_types[result.kind], subtitle=result.subtitle) }}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% if not category and not searching %}
   {% set featured_kind, featured_title, featured_identity, featured_artwork = featured %}
   <div data-rail-group>
     <section class="spotify-feature" aria-label="Featured selection">
@@ -130,7 +161,7 @@
   {% endfor %}
   {% endif %}
 
-  {% if not collection and not playlist and not artist %}
+  {% if not collection and not playlist and not artist and not searching %}
   <form class="tv-search spotify-link-form" method="get" action="{{ url_for('spotify') }}">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     <label for="spotify-link">Open a Spotify link</label>
@@ -153,7 +184,7 @@
         {% if full_playback and request.args.get('diagnose') == '1' %}data-diagnostics-url="{{ url_for('spotify_playback_diagnostics') }}"{% endif %}
         data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"
         data-start-embed="{{ embed_url }}" data-start-details="{{ player_details_url }}"
-        data-return-url="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, _anchor=song_anchor) }}">
+        data-return-url="{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind, _anchor=song_anchor) }}">
   <button id="spotify-close" class="button secondary" type="button">Back</button>
   <div class="spotify-now-visual">
     <span aria-hidden="true">♫</span>
@@ -183,7 +214,7 @@
     <div class="spotify-player-feedback">
       {% if not relay_ticket %}<span id="spotify-playback-mode">Spotify preview</span>{% endif %}
       {% if spotify_https_origin %}
-      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset) }}">Full playback</a>
+      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset, q=search_query or none, kind=search_kind) }}">Full playback</a>
       {% elif not full_playback %}
       <a class="spotify-full-link" href="{{ url_for('spotify_account', reconnect=1) }}">Enable full playback</a>
       {% endif %}
