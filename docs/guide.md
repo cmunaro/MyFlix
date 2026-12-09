@@ -141,7 +141,16 @@ Discovery cards open details with a **Find in Downloads** search; they do not ad
 
 Compose runs MyFlix and its bundled VibraVid engine alongside a Caddy TLS proxy. The startup log prints `Open MyFlix at https://127.0.0.1:8443` by default, using your configured HTTPS hostname and published port if you change them. Caddy forwards requests to Waitress over the container's loopback interface. Browser access over HTTP remains available on port 8090 for devices that cannot trust a private CA. Keep access on a trusted LAN because admin is password-free.
 
-Start with `docker compose up`. Compose builds the image on the first run and creates a named volume for all MyFlix data. Admin → Settings defaults to `/var/lib/myflix/library` inside that volume. To import a local video, run `docker compose cp "My Film.mp4" myflix:/var/lib/myflix/library/`, then use **Library → Scan** in Admin or wait for the background scan.
+Start with `docker compose up`. Compose builds the MyFlix and HTTPS images and creates a named volume for MyFlix data. Admin → Settings defaults to `/var/lib/myflix/library` inside that volume. To import a local video, run `docker compose cp "My Film.mp4" myflix:/var/lib/myflix/library/`, then use **Library → Scan** in Admin or wait for the background scan.
+
+### Install with Portainer
+
+1. Select a **Docker Standalone** environment, then open **Stacks → Add stack**. Name the stack `myflix` and select **Git repository**.
+2. Select or create a source for `https://github.com/cmunaro/MyFlix.git`. Enter `refs/heads/master` as the **Repository reference** and `compose.yaml` as the **Compose path**.
+3. If you want host folders or Spotify sign-in, add the settings below under **Environment variables**. The default installation uses Docker-managed volumes.
+4. Click **Deploy the stack**. Once both containers are healthy, open `http://<docker-host-LAN-IP>:8090`.
+
+The Git stack works with Community and Business Edition. The HTTPS image includes its Caddy config, so the stack can build entirely from the Git checkout with named volumes. [Portainer Git stack documentation](https://docs.portainer.io/user/docker/stacks/add#option-3-git-repository)
 
 ### Storage directories in Portainer
 

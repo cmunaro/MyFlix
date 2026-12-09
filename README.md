@@ -64,6 +64,8 @@ The startup log shows the HTTPS URL. By default, open `https://127.0.0.1:8443` o
 
 To use your own folders, set `MYFLIX_DATA_DIR` and `MYFLIX_VIDEO_DIR` in the Portainer stack or in Compose's `.env`. [Storage directory setup](docs/guide.md#storage-directories-in-portainer)
 
+For Portainer Community or Business Edition, deploy directly from Git on a Docker Standalone environment. [Portainer installation](docs/guide.md#install-with-portainer)
+
 <details>
 <summary><strong>Run from source with mise</strong></summary>
 

@@ -1,6 +1,7 @@
 services:
   myflix:
     build: .
+    pull_policy: build
     init: true
     user: "${MYFLIX_UID:-1000}:${MYFLIX_GID:-1000}"
     restart: unless-stopped
@@ -20,7 +21,10 @@ services:
       - "${MYFLIX_VIDEO_DIR:-${MYFLIX_DATA_DIR:-data}:/var/lib/myflix}${MYFLIX_VIDEO_DIR:+:/var/lib/myflix/library}"
 
   https:
-    image: caddy:2.11.2-alpine
+    build:
+      context: .
+      dockerfile: deploy/Caddy.Dockerfile
+    pull_policy: build
     # Keep Waitress and its trusted proxy hop on loopback.
     network_mode: service:myflix
     depends_on:
@@ -36,12 +40,6 @@ services:
     environment:
       MYFLIX_HTTPS_HOST: "${MYFLIX_HTTPS_HOST:-127.0.0.1}"
     volumes:
-      - type: bind
-        source: ./deploy/Caddyfile
-        target: /etc/caddy/Caddyfile
-        read_only: true
-        bind:
-          create_host_path: false
       - tls:/data
 
 volumes:
