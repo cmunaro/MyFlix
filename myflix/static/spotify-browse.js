@@ -27,7 +27,7 @@
       if (push) { history.pushState(null, '', (request.responseURL || target.href).split('#')[0] + target.hash); }
       main.innerHTML = '';
       main.appendChild(document.importNode(content, true));
-      ['.spotify-tab', '.spotify-account-link'].forEach(function (selector) {
+      ['.spotify-tab', '.spotify-search-form', '.spotify-account-link'].forEach(function (selector) {
         var old = document.querySelector(selector);
         var replacement = page.querySelector(selector);
         if (old && replacement) { old.parentNode.replaceChild(document.importNode(replacement, true), old); }
@@ -52,7 +52,8 @@
     var form = event.target;
     if (!form.classList.contains('spotify-search-form')) { return; }
     var url = form.action + '?q=' + encodeURIComponent(form.elements.q.value);
-    if (form.elements.kind.value) { url += '&kind=' + encodeURIComponent(form.elements.kind.value); }
+    var kind = form.elements.kind;
+    if (kind && kind.value) { url += '&kind=' + encodeURIComponent(kind.value); }
     if (browse(url, true)) { event.preventDefault(); }
   });
   document.addEventListener('click', function (event) {

@@ -493,7 +493,7 @@
       groupWindow = null;
       if (selected) { updateSkips(); }
       fullError = message;
-      if (playbackMode) { playbackMode.textContent = 'Spotify preview'; }
+      if (playbackMode) { playbackMode.hidden = false; }
       if (selected) {
         playOnReady = false;
         loadPreview(selected);
@@ -501,7 +501,6 @@
     }, report);
     if (full) {
       report('sdk-initializing');
-      if (playbackMode) { playbackMode.textContent = 'Spotify Premium'; }
     } else {
       report('sdk-browser-unavailable');
       fullError = 'Protected audio is unavailable in this browser.';
@@ -509,6 +508,7 @@
   } else if (traceUrl) {
     report('sdk-script-missing');
   }
+  if (playbackMode) { playbackMode.hidden = Boolean(full); }
   var initial = screen.getAttribute('data-start-embed');
   if (initial) {
     start(initial, screen.getAttribute('data-start-details'), '', false);

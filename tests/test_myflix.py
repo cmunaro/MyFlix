@@ -72,7 +72,9 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn(b'aria-label="Search library"', response.data)
         self.assertNotIn(b'aria-label="Manage library"', response.data)
         self.assertIn(b'class="spotify-account-link" href="/spotify/account"', response.data)
-        self.assertIn(b'href="/spotify?search=1" aria-label="Search Spotify"', response.data)
+        header = response.data.split(b'</header>', 1)[0]
+        self.assertIn(b'<form class="spotify-search-form" method="get" action="/spotify" role="search">', header)
+        self.assertIn(b'id="spotify-search" type="search" name="q"', header)
         self.assertIn(b'id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen hidden', response.data)
         for label in (b"Quick picks", b"Playlists", b"Albums", b"Songs"):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)

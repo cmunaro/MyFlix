@@ -2,20 +2,31 @@
 {% from 'spotify_play_link.html' import playback %}
 {% from 'spotify_track_rows.html' import track_headings with context %}
 {% block title %}Spotify · MyFlix{% endblock %}
-{% block body_class %}tv-browse spotify-view{% endblock %}
+{% block body_class %}tv-browse spotify-view spotify-search-header{% endblock %}
 {% block scripts %}
 {% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay-media.js', v='relay-stream-recovery') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-relay.js', v='relay-stream-recovery') }}" defer></script>
 {% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='auto-next-track') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='auto-next-track') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify.js', v='preview-label') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>
-<script src="{{ url_for('static', filename='spotify-browse.js', v='spotify-search-types') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify-browse.js', v='centered-search') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
-<a class="spotify-search-link" href="{{ url_for('spotify', search=1) }}" aria-label="Search Spotify" title="Search Spotify">
-  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
-</a>
+<form class="spotify-search-form" method="get" action="{{ url_for('spotify') }}" role="search">
+  <button type="submit" aria-label="Search Spotify" title="Search Spotify">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+  </button>
+  <input id="spotify-search" type="search" name="q" value="{{ search_query }}" aria-label="Search Spotify" placeholder="Search Spotify" maxlength="200" autocomplete="off" required data-remote-edit{% if searching %} data-initial-focus{% endif %}>
+  {% if searching %}
+  <select name="kind" aria-label="Spotify result type" data-remote-edit>
+    <option value="">All results</option>
+    {% for kind, label in search_types %}
+    <option value="{{ kind }}"{% if search_kind == kind %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+</form>
 <a class="spotify-account-link" href="{{ url_for('spotify_account', reconnect=1 if spotify_reconnect else none) }}"{% if spotify_profile and not spotify_reconnect %} aria-label="Spotify account for {{ spotify_profile }}"{% endif %}>
   {{ 'Connect library' if spotify_reconnect else spotify_profile or 'Sign in' }}
 </a>
@@ -86,21 +97,6 @@
   </section>
   {% endif %}
   {% else %}
-  {% if searching %}
-  <form class="tv-search spotify-search-form" method="get" action="{{ url_for('spotify') }}" data-focus-row>
-    <label for="spotify-search">Search Spotify</label>
-    <div>
-      <input id="spotify-search" type="search" name="q" value="{{ search_query }}" placeholder="Songs, artists, albums, playlists, podcasts" maxlength="200" autocomplete="off" required data-remote-edit data-initial-focus>
-      <select name="kind" aria-label="Spotify result type" data-remote-edit>
-        <option value="">All results</option>
-        {% for kind, label in search_types %}
-        <option value="{{ kind }}"{% if search_kind == kind %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-      <button>Search</button>
-    </div>
-  </form>
-  {% endif %}
   {% if spotify_browse_notice %}
   <p class="spotify-browse-notice" role="status">{{ spotify_browse_notice }}</p>
   {% endif %}
@@ -214,7 +210,7 @@
       <button id="spotify-repeat" type="button" aria-label="Repeat song" aria-pressed="false"><span aria-hidden="true">↻</span></button>
     </div>
     <div class="spotify-player-feedback">
-      {% if not relay_ticket %}<span id="spotify-playback-mode">Spotify preview</span>{% endif %}
+      {% if not relay_ticket %}<span id="spotify-playback-mode"{% if full_playback %} hidden{% endif %}>Spotify preview</span>{% endif %}
       {% if spotify_https_origin %}
       <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, q=search_query or none, kind=search_kind) }}">Full playback</a>
       {% elif not full_playback %}
