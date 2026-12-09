@@ -92,7 +92,7 @@
       dispatch();
     }
 
-    function stream(action, value) {
+    function stream(action, value, useNative) {
       epoch += 1;
       stopAudio();
       if (playing) { requestedAt = Date.now(); }
@@ -101,17 +101,16 @@
       onStatus('Waiting for Spotify audio…');
       var starting = epoch;
       var url = audioUrl.replace(/\/0\.mp3$/, '/' + epoch + '.mp3');
-      if (lowLatency) {
+      if (lowLatency && !useNative) {
         retryNative = function () {
           if (epoch !== starting || !playing) { return; }
-          lowLatency = null;
           resetPosition(position());
-          if (established) { stream('resume', Math.floor(playhead)); }
-          else { stream(action, value); }
+          if (established) { stream('resume', Math.floor(playhead), true); }
+          else { stream(action, value, true); }
         };
         try { media = lowLatency(audio, url.replace(/\.mp3$/, '.events'), retryNative); }
         catch (error) { media = null; }
-        if (!media) { lowLatency = retryNative = null; }
+        if (!media) { retryNative = null; }
       }
       audio.src = media ? media.url : url;
       var promise = audio.play();
@@ -129,16 +128,18 @@
     function audioStarted() {
       audible = playing;
       if (!audible) { return; }
-      if (media) { media.started(); }
+      var firstChunkAt = media ? media.started() : null;
       onStatus('');
       if (requestedAt !== null && diagnosticsUrl) {
         var elapsed = Math.max(0, Date.now() - requestedAt);
+        var timings = [elapsed + (media ? ' relay-mse-playing' : ' relay-audio-playing')];
+        if (firstChunkAt !== null) { timings.unshift(Math.max(0, firstChunkAt - requestedAt) + ' relay-mse-first-chunk'); }
         requestedAt = null;
         var xhr = new XMLHttpRequest();
         xhr.open('POST', diagnosticsUrl);
         xhr.setRequestHeader('Content-Type', 'application/json');
         xhr.setRequestHeader('X-CSRF-Token', csrf);
-        xhr.send(JSON.stringify([elapsed + (media ? ' relay-mse-playing' : ' relay-audio-playing')]));
+        xhr.send(JSON.stringify(timings));
       }
     }
     audio.addEventListener('playing', audioStarted);

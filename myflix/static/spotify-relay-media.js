@@ -13,6 +13,7 @@
     var stopped = false;
     var pruneAt = 30;
     var startupTimer;
+    var firstChunkAt = null;
     var playing = false;
 
     function stop() {
@@ -31,7 +32,7 @@
     }
 
     function expectAudio() {
-      if (!playing && !startupTimer) { startupTimer = window.setTimeout(fail, 1800); }
+      if (!playing && !startupTimer) { startupTimer = window.setTimeout(fail, 3500); }
     }
 
     function append() {
@@ -58,6 +59,7 @@
         events = new window.EventSource(url);
         events.onmessage = function (event) {
           if (stopped) { return; }
+          if (firstChunkAt === null) { firstChunkAt = Date.now(); }
           expectAudio();
           var data = window.atob(event.data);
           var bytes = new Uint8Array(data.length);
@@ -78,6 +80,7 @@
       started: function () {
         playing = true;
         window.clearTimeout(startupTimer);
+        return firstChunkAt;
       }
     };
   };
