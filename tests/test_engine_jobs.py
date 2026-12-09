@@ -63,10 +63,15 @@ class JobLimitsTest(unittest.TestCase):
                 retry = scheduler.submit(retry_started.set)
             self.assertFalse(retry_started.wait(.1))
             self.assertEqual(scheduler.active, 1)
+            self.assertFalse(scheduler.reserve_update())
             release.set()
             first.result(timeout=3)
             retry.result(timeout=3)
             self.assertEqual(order, [0, 1, 2])
+            wait_for(lambda: scheduler.active == 0)
+            self.assertTrue(scheduler.reserve_update())
+            with self.assertRaisesRegex(RuntimeError, "applying an update"):
+                scheduler.submit(lambda: None)
         finally:
             release.set()
             scheduler.shutdown()

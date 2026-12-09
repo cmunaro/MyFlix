@@ -2,6 +2,7 @@ import logging
 import os
 import signal
 import threading
+import time
 
 from waitress import create_server
 
@@ -42,9 +43,20 @@ def main():
                 return
             start_workers()
             ready.set()
+            updates = engine.updates
+            if os.environ.get("MYFLIX_VIBRAVID_AUTO_UPDATE", "1") != "0":
+                threading.Thread(target=updates.check, args=(stop,), name="engine-updates", daemon=True).start()
+            candidate = None
+            next_attempt = 0
             while not stop.wait(1):
                 if engine.process.poll() is not None:
-                    raise RuntimeError("Bundled download engine exited")
+                    raise RuntimeError("VibraVid download engine exited")
+                if candidate is None and not updates.pending.empty():
+                    candidate = updates.pending.get_nowait()
+                if candidate is not None and time.monotonic() >= next_attempt:
+                    if engine.apply_update(candidate, stop):
+                        candidate = None
+                    next_attempt = time.monotonic() + 60
         except Exception as error:
             engine_failure = error
             if not stop.is_set():

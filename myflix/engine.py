@@ -1,4 +1,4 @@
-"""Install-state preparation and supervision for the bundled VibraVid engine."""
+"""Install-state preparation and supervision for the managed VibraVid engine."""
 import fcntl
 import logging
 import os
@@ -14,20 +14,24 @@ import uuid
 from pathlib import Path
 
 from .engine_jobs import install_stages, install_tools, read_limits
+from .engine_updates import EngineUpdates, snapshot
+from .vibravid import VibraVid, VibraVidError
 
 ROOT = Path(__file__).resolve().parent.parent
+QUEUE_KEYS = ("active", "scheduled", "pending_tracks")
 
 
-def prepare(database):
+def prepare(database, release=None):
     import tomlkit
 
     pin = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["myflix"]["vibravid"]
-    source = ROOT / ".vibravid"
+    source = release / "source" if release else ROOT / ".vibravid"
     if not (source / "GUI" / "webgui" / "wsgi.py").is_file():
         raise RuntimeError("Bundled engine is missing. Run mise run setup first.")
-    state = Path(database).resolve().parent / "vibravid"
+    shared = Path(database).resolve().parent / "vibravid"
+    state = release / "state" if release else shared
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    runtime = state / pin["revision"]
+    runtime = source if release else state / pin["revision"]
     if not runtime.exists():
         with tempfile.TemporaryDirectory(prefix=".prepare-", dir=state) as temporary:
             staged = Path(temporary) / "runtime"
@@ -52,7 +56,7 @@ def prepare(database):
     config["ARR"]["max_concurrent_downloads"] = download_limit
     config["PROCESS"]["use_live_mux"] = False
     config["DOWNLOAD"]["use_live_decrypt"] = False
-    downloads = state / "downloads"
+    downloads = shared / "downloads"
     downloads.mkdir(exist_ok=True)
     config["OUTPUT"]["root_path"] = str(downloads)
     config["OUTPUT"]["episode_format"] = "%(series_name)/Season %(season:02d)/%(series_name) S%(season:02d)E%(episode:02d) %(episode_name)"
@@ -76,6 +80,8 @@ class ManagedEngine:
         self.app = app
         self.process = None
         self.lock = None
+        self.updates = None
+        self.release = None
 
     def start(self, stop=None):
         data = Path(self.app.config["DATABASE"]).resolve().parent
@@ -87,48 +93,107 @@ class ManagedEngine:
             self.lock = None
             raise RuntimeError("Another MyFlix instance is already using this data directory") from error
         try:
-            state, runtime = prepare(self.app.config["DATABASE"])
-            env = dict(os.environ)
-            env.update(VIBRAVID_BASE_PATH=str(state), DJANGO_DB_DIR=str(state),
-                       VIBRAVID_OUTPUT_ROOT=str(state / "downloads"),
-                       VIBRAVID_BINARY_DIR=str(state / "binary"),
-                       VIBRAVID_BOT_SECRET=self.app.config["VIBRAVID_SECRET"],
-                       MYFLIX_DATABASE=self.app.config["DATABASE"],
-                       VIBRAVID_SKIP_PRE_RUN_HOOKS="1", DJANGO_SETTINGS_MODULE="webgui.settings",
-                       ALLOWED_HOSTS="127.0.0.1", PYTHONDONTWRITEBYTECODE="1")
-            # A dedicated readiness pipe avoids fixed ports, stale ready files,
-            # log parsing, and exposing credentials in process arguments.
-            reader, writer = os.pipe()
-            try:
-                self.process = subprocess.Popen(
-                    [sys.executable, "-m", "myflix.engine", str(runtime), str(writer)],
-                    cwd=ROOT, env=env, pass_fds=(writer, self.lock.fileno()), start_new_session=True)
-                os.close(writer)
-                writer = None
-                deadline = time.monotonic() + 120
-                while not select.select([reader], [], [], 1)[0]:
-                    if stop is not None and stop.is_set():
-                        return
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("Bundled download engine did not become ready; check the service logs")
-                address = os.read(reader, 4096).decode().strip()
-                if not address or self.process.poll() is not None:
-                    raise RuntimeError("Bundled download engine failed during startup; check the service logs")
-                self.app.extensions["vibravid"].address = address + "/"
-                # Only this lifecycle owner can prove that a previous engine
-                # has stopped: it holds the exclusive database-directory lock.
-                self.app.extensions["vibravid"].instance_id = uuid.uuid4().hex
-            finally:
-                os.close(reader)
-                if writer is not None:
-                    os.close(writer)
-            logging.info("Bundled VibraVid engine ready")
-            return self
+            self.updates = EngineUpdates(data / "vibravid", ROOT / ".vibravid")
+            self.release = self.updates.active()
+            if self.launch(self.release, stop):
+                return self
         except BaseException:
             self.close()
             raise
 
-    def close(self):
+    def launch(self, release, stop, *, probe=False):
+        database = self.app.config["DATABASE"]
+        shared = self.updates.state
+        state, runtime = prepare(database, release) if release else prepare(database)
+        env = dict(os.environ)
+        env.update(VIBRAVID_BASE_PATH=str(state), DJANGO_DB_DIR=str(state),
+                   VIBRAVID_OUTPUT_ROOT=str(shared / "downloads"),
+                   VIBRAVID_BINARY_DIR=str(shared / "binary"),
+                   VIBRAVID_BOT_SECRET=self.app.config["VIBRAVID_SECRET"], MYFLIX_DATABASE=database,
+                   VIBRAVID_SKIP_PRE_RUN_HOOKS="1", DJANGO_SETTINGS_MODULE="webgui.settings",
+                   ALLOWED_HOSTS="127.0.0.1", PYTHONDONTWRITEBYTECODE="1")
+        if release:
+            env["PYTHONPATH"] = str(runtime)
+        # A dedicated readiness pipe avoids fixed ports, stale ready files,
+        # log parsing, and exposing credentials in process arguments.
+        reader, writer = os.pipe()
+        try:
+            self.process = subprocess.Popen(
+                [sys.executable, "-m", "myflix.engine", str(runtime), str(writer)],
+                cwd=ROOT, env=env, pass_fds=(writer, self.lock.fileno()), start_new_session=True)
+            os.close(writer)
+            writer = None
+            deadline = time.monotonic() + 120
+            while not select.select([reader], [], [], 1)[0]:
+                if stop is not None and stop.is_set():
+                    return False
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("VibraVid did not become ready; check the service logs")
+            address = os.read(reader, 4096).decode().strip()
+            if not address or self.process.poll() is not None:
+                raise RuntimeError("VibraVid failed during startup; check the service logs")
+            if probe:
+                candidate = VibraVid(address, self.app.config["VIBRAVID_SECRET"])
+                queue = candidate.call("queue")
+                if (not candidate.call("sites").get("groups")
+                        or not isinstance(candidate.call("status").get("slots"), dict)
+                        or any(not isinstance(queue.get(key), list) for key in QUEUE_KEYS)):
+                    raise RuntimeError("VibraVid update failed its API checks")
+            client = self.app.extensions["vibravid"]
+            client.address = address + "/"
+            # The supervisor retains the exclusive lock across engine restarts.
+            client.instance_id = uuid.uuid4().hex
+        finally:
+            os.close(reader)
+            if writer is not None:
+                os.close(writer)
+        installed = release.name if release else "v" + ".".join(map(str, self.updates.bundled_version))
+        logging.info("VibraVid engine ready (%s)", installed)
+        return True
+
+    def apply_update(self, candidate, stop):
+        if candidate == self.release or candidate.name == self.updates.marker("rejected-release"):
+            return True
+        monitor = self.app.extensions["monitor"]
+        if not monitor.download_lock.acquire(blocking=False):
+            return False
+        try:
+            client = self.app.extensions["vibravid"]
+            try:
+                queue = client.call("queue")
+                if any(queue.get(key) != [] for key in QUEUE_KEYS):
+                    return False
+                if stop.is_set() or client.call("reserve_update", {}).get("reserved") is not True:
+                    return False
+            except VibraVidError:
+                return False
+            self.stop_process()
+            try:
+                previous_state = self.release / "state" if self.release else self.updates.state
+                next_state = candidate / "state"
+                if next_state.exists():
+                    shutil.rmtree(next_state)  # Abandoned state from an uncommitted activation.
+                snapshot(previous_state, next_state)
+                if stop.is_set() or not self.launch(candidate, stop, probe=True):
+                    return True
+                self.updates.mark("active-release", candidate.name)
+            except Exception:
+                self.stop_process()
+                logging.exception("VibraVid %s failed validation; restoring the previous release", candidate.name)
+                try:
+                    self.updates.mark("rejected-release", candidate.name)
+                except OSError:
+                    logging.exception("Could not record the rejected VibraVid release")
+                if not stop.is_set():
+                    self.launch(self.release, stop)
+                return True
+            self.release = candidate
+            logging.info("VibraVid updated to %s", candidate.name)
+            return True
+        finally:
+            monitor.download_lock.release()
+
+    def stop_process(self):
         if self.process is not None:
             # Include ffmpeg/download subprocesses, even if the engine exited.
             try:
@@ -145,6 +210,9 @@ class ManagedEngine:
                 pass
             self.process.wait()
             self.process = None
+
+    def close(self):
+        self.stop_process()
         if self.lock is not None:
             self.lock.close()
             self.lock = None
@@ -162,11 +230,11 @@ def serve_engine(runtime, ready_fd):
     from waitress.server import create_server
 
     download_limit, processing_limit = read_limits(os.environ["MYFLIX_DATABASE"])
-    install_tools(runtime.parent, processing_limit)
+    install_tools(Path(os.environ["VIBRAVID_OUTPUT_ROOT"]).parent, processing_limit)
     application = get_wsgi_application()
-    install_stages(download_limit, processing_limit, database=os.environ["MYFLIX_DATABASE"])
+    scheduler = install_stages(download_limit, processing_limit, database=os.environ["MYFLIX_DATABASE"])
     from .engine_api import install
-    install()
+    install(scheduler)
     server = create_server(application, host="127.0.0.1", port=0, threads=2)
     os.write(ready_fd, f"http://127.0.0.1:{server.effective_port}\n".encode())
     os.close(ready_fd)

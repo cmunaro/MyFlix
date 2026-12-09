@@ -164,6 +164,7 @@ class PriorityDownloads:
         self.sequence = 0
         self.active = 0
         self.stopped = False
+        self.update_reserved_until = 0
         self.workers = []
         self.database = database
         self.retry_check_at = 0
@@ -193,6 +194,8 @@ class PriorityDownloads:
         with self.condition:
             if self.stopped:
                 raise RuntimeError("Cannot submit a download after shutdown")
+            if time.monotonic() < self.update_reserved_until:
+                raise RuntimeError("VibraVid is applying an update")
             heapq.heappush(self.pending, (0 if getattr(self.local, "priority", False) else 1,
                                          self.sequence, future, work))
             self.sequence += 1
@@ -204,6 +207,14 @@ class PriorityDownloads:
                     worker.start()
             self.condition.notify_all()
         return future
+
+    def reserve_update(self):
+        with self.condition:
+            if self.active or self.pending or self.stopped:
+                return False
+            # Expire the reservation if the supervisor loses the response.
+            self.update_reserved_until = time.monotonic() + 15
+            return True
 
     def run(self):
         while True:
@@ -304,3 +315,4 @@ def install_stages(downloads, processing, *, database=None):
     YTDLPDownloader.start = start_ytdlp
     # Prevent per-provider preferences from re-enabling in-flight FFmpeg muxing.
     BaseDownloader._maybe_enable_streaming_mux = lambda self: None
+    return scheduler

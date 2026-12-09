@@ -1,7 +1,9 @@
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +14,7 @@ from deploy.vibravid_publish import main as publish_hook
 from myflix.app import create_app
 from myflix.db import connect
 from myflix.engine import ManagedEngine, prepare
+from myflix.engine_updates import EngineUpdates
 from myflix.vibravid import VibraVidError
 
 
@@ -119,6 +122,51 @@ class ManagedEngineTest(unittest.TestCase):
                     engine.close()
         self.assertEqual(len(set(identities)), 2)
         self.assertTrue(all(len(identity) == 32 for identity in identities))
+
+    def test_idle_update_keeps_previous_database_until_replacement_is_validated(self):
+        state, _ = prepare(self.database)
+        engine = ManagedEngine(self.app)
+        engine.updates = EngineUpdates(state, Path(__file__).resolve().parents[1] / ".vibravid")
+        stop = threading.Event()
+        history = state / "db.sqlite3"
+        with sqlite3.connect(history) as db:
+            db.execute("CREATE TABLE history (title TEXT)")
+            db.execute("INSERT INTO history VALUES ('Saved download')")
+        failed = engine.updates.releases / "v1.5.1"
+        accepted = engine.updates.releases / "v1.5.2"
+        for release in (failed, accepted):
+            gui = release / "source" / "GUI" / "webgui"
+            gui.mkdir(parents=True)
+            (gui / "wsgi.py").touch()
+        client = self.app.extensions["vibravid"]
+        idle = {"active": [], "scheduled": [], "pending_tracks": []}
+
+        def launch(release, stop, *, probe=False):
+            if probe:
+                with sqlite3.connect(release / "state" / "db.sqlite3") as db:
+                    self.assertEqual(db.execute("SELECT title FROM history").fetchone(), ("Saved download",))
+                    db.execute("DELETE FROM history")
+                if release == failed:
+                    raise RuntimeError("incompatible release")
+            return True
+
+        with patch.object(engine, "stop_process") as terminate, patch.object(engine, "launch", side_effect=launch):
+            with patch.object(client, "call", return_value={**idle, "scheduled": [{"id": "queued"}]}):
+                self.assertFalse(engine.apply_update(failed, stop))
+                terminate.assert_not_called()
+            with patch.object(client, "call", side_effect=[idle, {"reserved": True}] * 2):
+                with self.assertLogs(level="ERROR"):
+                    self.assertTrue(engine.apply_update(failed, stop))
+                self.assertIsNone(engine.updates.active())
+                self.assertEqual(engine.updates.marker("rejected-release"), failed.name)
+                self.assertTrue(engine.apply_update(accepted, stop))
+            self.assertEqual(engine.updates.active(), accepted)
+            self.assertEqual(engine.release, accepted)
+            terminate.reset_mock()
+            self.assertTrue(engine.apply_update(accepted, stop))
+            terminate.assert_not_called()
+        with sqlite3.connect(history) as db:
+            self.assertEqual(db.execute("SELECT title FROM history").fetchone(), ("Saved download",))
 
 
 if __name__ == "__main__":

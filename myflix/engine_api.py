@@ -1,4 +1,4 @@
-"""MyFlix's authenticated adapter to the pinned engine's episode metadata."""
+"""MyFlix's authenticated adapters to the managed engine."""
 
 import logging
 import os
@@ -120,7 +120,7 @@ def observe_metadata(api, report, *, latest_only=False):
     api.set_cached_scraper = attach
 
 
-def install():
+def install(scheduler):
     from django.http import JsonResponse
     from django.urls import path
     from django.views.decorators.csrf import csrf_exempt
@@ -129,9 +129,18 @@ def install():
     from searchapp.api.base import Entries
     from searchapp import api_bot
     from searchapp.api_bot import _json_body, require_bot_secret, bot_download
+    from VibraVid.core.utils.audio_selection import audio_language_context, filter_series_audio
     from webgui.urls import urlpatterns
 
     install_download_adapter(api_bot)
+
+    @csrf_exempt
+    @require_bot_secret
+    @require_POST
+    def reserve_update(request):
+        return JsonResponse({"reserved": scheduler.reserve_update()})
+
+    urlpatterns.insert(0, path("api/myflix/reserve-update/", reserve_update))
 
     @csrf_exempt
     @require_bot_secret
@@ -159,7 +168,6 @@ def install():
             api = get_api(body["site"])
             payload = body["payload"]
             media = Entries(**{k: v for k, v in payload.items() if k in Entries.__dataclass_fields__})
-            from VibraVid.core.utils.audio_selection import audio_language_context, filter_series_audio
             language = payload.get("_audio_language")
             token = body.get("lookup_token")
             latest_only = body.get("latest_only", False)

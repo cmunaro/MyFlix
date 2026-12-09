@@ -26,8 +26,8 @@ The optional TV test task pins its own Node version; production needs no Node.
 - The TV interface must behave like a streaming TV app: remote focus navigation,
   horizontal shelves, an edge-to-edge player, and transient playback controls.
   Do not replace it with a conventional website layout or persistent button bar.
-- Admin manages the catalog and downloads within MyFlix. VibraVid is a bundled,
-  pinned engine managed by MyFlix, not a separately configured website link.
+- Admin manages the catalog and downloads within MyFlix. MyFlix ships a pinned
+  VibraVid build and manages compatible upstream release updates.
 - SQLite owns catalog settings and household watch progress. The library folder
   is selected in admin; the completion hook reads that current setting.
 - Playback uses the TV's native codecs. Avoid server transcoding, heavy frontend
@@ -41,8 +41,9 @@ The optional TV test task pins its own Node version; production needs no Node.
 - `myflix/artwork.py` owns provider artwork from VibraVid and the local artwork cache.
   Preserve library sidecars, keep lookup off HTTP request paths, and require no API keys.
 - `myflix/engine.py` owns engine configuration, readiness, lifecycle, and shutdown.
-  `scripts/setup.py` installs the source revision pinned in `pyproject.toml`;
-  `uv.lock` locks its dependencies. Do not edit `.vibravid/` as application code.
+  `scripts/setup.py` installs the bootstrap revision from `pyproject.toml`;
+  `uv.lock` locks its dependencies. `myflix/engine_updates.py` stages compatible
+  stable releases in persistent data. Do not edit `.vibravid/` as application code.
 - `myflix/vibravid.py` owns the restricted server-side engine API boundary.
 - `deploy/vibravid_publish.py` publishes successful downloads atomically. Keep
   active downloads separate from the library; never overwrite existing videos.

@@ -19,7 +19,7 @@ class VibraVid:
             "queue": "api/get-downloads/?history=30"}
     WRITE = {name: f"api/bot/{name}/" for name in ("search", "seasons", "download", "cancel")}
     INTERNAL = {"episodes": "api/myflix/episodes/", "metadata": "api/myflix/metadata/", "discovery": "api/myflix/discovery/",
-                "retry_download": "api/myflix/retry-download/"}
+                "retry_download": "api/myflix/retry-download/", "reserve_update": "api/myflix/reserve-update/"}
 
     def __init__(self, address, secret):
         parts = urlsplit(address)
@@ -42,7 +42,7 @@ class VibraVid:
             # Episode metadata loads every season, which can exceed the normal
             # request budget for long-running series on a Raspberry Pi.
             # Discovery also enriches a bounded shelf with provider title pages.
-            timeout = 300 if action in ("episodes", "metadata", "discovery") else 30
+            timeout = 300 if action in ("episodes", "metadata", "discovery") else 5 if action == "reserve_update" else 30
             with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
                 raw = response.read(4 * 1024 * 1024 + 1)
             if len(raw) > 4 * 1024 * 1024:

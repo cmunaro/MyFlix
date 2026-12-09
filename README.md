@@ -119,4 +119,4 @@ For bug reports, include the server OS, TV model and firmware, and steps to repr
 
 ## Credits
 
-MyFlix bundles a pinned VibraVid release for provider search and downloads. VibraVid retains its upstream **GPL-3.0-or-later** license. [VibraVid](https://github.com/AstraeLabs/VibraVid)
+MyFlix bundles a pinned VibraVid release and automatically applies compatible stable releases when downloads are idle. VibraVid retains its upstream **GPL-3.0-or-later** license. [VibraVid updates](docs/guide.md#vibravid-integration) · [VibraVid](https://github.com/AstraeLabs/VibraVid)
