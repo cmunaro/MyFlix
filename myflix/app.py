@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import ssl
 import subprocess
 import threading
@@ -61,9 +62,19 @@ def create_app(config=None):
     if config:
         app.config.update(config)
     database = app.config["DATABASE"]
-    Path(database).parent.mkdir(parents=True, exist_ok=True)
-    initialize(database)
-    Path(database).chmod(0o600)
+    try:
+        Path(database).parent.mkdir(parents=True, exist_ok=True)
+        initialize(database)
+        Path(database).chmod(0o600)
+    except (PermissionError, sqlite3.OperationalError) as error:
+        code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+        if isinstance(error, PermissionError) or code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY):
+            app.logger.error(
+                "Cannot open the MyFlix database at %s as UID %d and GID %d. "
+                "Check write access to the data directory and any existing database files.",
+                database, os.geteuid(), os.getegid(),
+            )
+        raise
     with connect(database) as db:
         db.execute("INSERT OR IGNORE INTO settings VALUES('session_secret',?)", (secrets.token_hex(32),))
         db.execute("INSERT OR IGNORE INTO settings VALUES('vibravid_secret',?)", (secrets.token_hex(32),))

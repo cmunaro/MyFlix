@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import time
@@ -40,6 +41,15 @@ class MyFlixTest(unittest.TestCase):
     def token(self):
         with self.client.session_transaction() as session:
             return session["csrf"]
+
+    def test_database_open_failure_reports_the_path_and_service_user(self):
+        database = self.base / "not-a-database"
+        database.mkdir()
+        with self.assertLogs("myflix.app", level="ERROR") as logs:
+            with self.assertRaises(sqlite3.OperationalError):
+                create_app({"TESTING": True, "DATABASE": str(database)})
+        self.assertIn(str(database), logs.output[0])
+        self.assertIn(f"UID {os.geteuid()} and GID {os.getegid()}", logs.output[0])
 
     def test_thumbnail_serves_project_image(self):
         response = self.client.get("/thumbnail")
