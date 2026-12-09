@@ -6,7 +6,7 @@
 {% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay-media.js', v='relay-stream-recovery') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-relay.js', v='relay-stream-recovery') }}" defer></script>
 {% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='relay-clock') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='relay-clock') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify.js', v='player-controls') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='tv-playback-start') }}" defer></script>
@@ -166,14 +166,13 @@
       <button id="spotify-repeat" type="button" aria-label="Repeat song" aria-pressed="false"><span aria-hidden="true">↻</span></button>
     </div>
     <div class="spotify-player-feedback">
-      <span id="spotify-playback-mode">Spotify preview</span>
+      {% if not relay_ticket %}<span id="spotify-playback-mode">Spotify preview</span>{% endif %}
       {% if spotify_https_origin %}
       <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, offset=track_offset) }}">Full playback</a>
       {% elif not full_playback %}
       <a class="spotify-full-link" href="{{ url_for('spotify_account', reconnect=1) }}">Enable full playback</a>
       {% endif %}
       <a id="spotify-liked-connect" href="{{ url_for('spotify_account', reconnect=1) }}" hidden>Reconnect Spotify</a>
-      <a id="spotify-open-track" target="_blank" rel="noopener noreferrer">Open in Spotify</a>
     </div>
     <p id="spotify-status" role="status"></p>
   </div>

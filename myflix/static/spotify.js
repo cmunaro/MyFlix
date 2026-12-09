@@ -12,7 +12,6 @@
   var title = document.getElementById('spotify-now-title');
   var artist = document.getElementById('spotify-now-artist');
   var artwork = document.getElementById('spotify-now-artwork');
-  var openTrack = document.getElementById('spotify-open-track');
   var playbackMode = document.getElementById('spotify-playback-mode');
   var previous = document.getElementById('spotify-previous');
   var next = document.getElementById('spotify-next');
@@ -340,7 +339,6 @@
     durationLabel.textContent = '\u2013:\u2013';
     updatePlayback({isPaused: true, position: 0});
     title.textContent = label || 'Spotify';
-    openTrack.href = embed.replace('/embed/', '/').split('?')[0];
     artist.hidden = true;
     artwork.hidden = true;
     artwork.removeAttribute('src');
@@ -448,7 +446,6 @@
           var images = track.album && track.album.images || [];
           showTrack(track.name, names.map(function (item) { return item.name; }).join(', '),
             images.length ? images[0].url : '');
-          if (track.id) { openTrack.href = 'https://open.spotify.com/track/' + track.id; }
         }
         currentTrack(track.id || '');
       }
@@ -463,7 +460,7 @@
       groupWindow = null;
       if (selected) { updateSkips(); }
       fullError = message;
-      playbackMode.textContent = 'Spotify preview';
+      if (playbackMode) { playbackMode.textContent = 'Spotify preview'; }
       if (selected) {
         playOnReady = false;
         loadPreview(selected);
@@ -471,7 +468,7 @@
     }, report);
     if (full) {
       report('sdk-initializing');
-      playbackMode.textContent = relayUrl ? 'Spotify Premium via Pi' : 'Spotify Premium';
+      if (playbackMode) { playbackMode.textContent = 'Spotify Premium'; }
     } else {
       report('sdk-browser-unavailable');
       fullError = 'Protected audio is unavailable in this browser.';

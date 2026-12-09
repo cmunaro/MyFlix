@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import uuid
 from pathlib import Path
@@ -76,7 +77,7 @@ class ManagedEngine:
         self.process = None
         self.lock = None
 
-    def start(self):
+    def start(self, stop=None):
         data = Path(self.app.config["DATABASE"]).resolve().parent
         self.lock = (data / "engine.lock").open("a")
         try:
@@ -104,8 +105,12 @@ class ManagedEngine:
                     cwd=ROOT, env=env, pass_fds=(writer, self.lock.fileno()), start_new_session=True)
                 os.close(writer)
                 writer = None
-                if not select.select([reader], [], [], 120)[0]:
-                    raise RuntimeError("Bundled download engine did not become ready; check the service logs")
+                deadline = time.monotonic() + 120
+                while not select.select([reader], [], [], 1)[0]:
+                    if stop is not None and stop.is_set():
+                        return
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Bundled download engine did not become ready; check the service logs")
                 address = os.read(reader, 4096).decode().strip()
                 if not address or self.process.poll() is not None:
                     raise RuntimeError("Bundled download engine failed during startup; check the service logs")

@@ -275,7 +275,8 @@
 .spotify-progress { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
 .spotify-progress input { flex: 1; min-width: 0; margin: 0; accent-color: #b2ebce; cursor: pointer; }
 .spotify-progress time, .spotify-player-feedback { color: #d3dfd9; font-size: 14px; font-variant-numeric: tabular-nums; }
-.spotify-transport { display: flex; justify-content: center; align-items: center; gap: clamp(12px, 3vw, 28px); }
+.spotify-transport { display: flex; justify-content: center; align-items: center; }
+.spotify-transport button + button { margin-left: 18px; margin-left: clamp(18px, 3vw, 32px); }
 .spotify-transport button, #spotify-favourite { width: 48px; height: 48px; padding: 0; border-radius: 50%; background: #2c4037; color: #f0fff8; font-size: 20px; }
 .spotify-transport button:disabled, #spotify-favourite:disabled { opacity: .46; cursor: default; }
 .spotify-transport .spotify-play-toggle { width: 58px; height: 58px; background: #b2ebce; color: #12211b; }
@@ -284,7 +285,7 @@
 #spotify-favourite[aria-pressed=true] { border-color: #1ed760; }
 .spotify-player-feedback { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
 #spotify-status { margin: 4px 0 0; min-height: 1.4em; text-align: center; color: var(--muted); font-size: 14px; }
-#spotify-open-track, .spotify-full-link, #spotify-liked-connect { text-decoration: underline; }
+.spotify-full-link, #spotify-liked-connect { text-decoration: underline; }
 #spotify-embed { position: absolute; width: 456px; height: 152px; clip: rect(0, 0, 0, 0); border: 0; pointer-events: none; }
 .spotify-pair-qr { display: block; width: 300px; max-width: 100%; height: auto; border-radius: 8px; }
 .spotify-link-form { max-width: 910px; padding-top: 12px; }

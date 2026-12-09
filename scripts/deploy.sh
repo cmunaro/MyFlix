@@ -125,7 +125,8 @@ if ":" in host:
     host = "[" + host + "]"
 url = "http://{}:{}/health".format(host, os.environ.get("MYFLIX_PORT", "8090"))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-for attempt in range(60):
+# The bundled engine can take up to 120 seconds to report readiness.
+for attempt in range(150):
     try:
         with opener.open(url, timeout=2) as response:
             if response.status == 200:

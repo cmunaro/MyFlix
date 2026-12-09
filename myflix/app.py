@@ -129,6 +129,11 @@ def create_app(config=None):
 
     @app.before_request
     def protect():
+        # Only the Spotify receiver needs HTTP before the bundled engine is ready.
+        if ((ready := app.extensions.get("startup_ready")) is not None and not ready.is_set()
+                and request.endpoint not in ("static", "spotify_relay_receiver", "spotify_relay_exchange",
+                                             "spotify_playback_token")):
+            abort(503, "MyFlix is starting. Reload in a moment.")
         # Native media requests may arrive without the TV page's cookie. The
         # audio URL already has its own capability and must not set a new session.
         if request.endpoint == "spotify_relay_audio":

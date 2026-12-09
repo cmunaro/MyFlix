@@ -9,6 +9,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from itsdangerous import URLSafeTimedSerializer
@@ -375,6 +376,8 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'data-diagnostics-url="/spotify/player/diagnostics"', trace_player.data)
         self.assertIn("script-src 'self' https://sdk.scdn.co;", player.headers["Content-Security-Policy"])
         self.assertNotIn(b'data-streaming-token=', relay_player.data)
+        self.assertNotIn(b'id="spotify-playback-mode"', relay_player.data)
+        self.assertNotIn(b'Open in Spotify', relay_player.data)
         control = relay_player.data.split(b'data-relay-control="', 1)[1].split(b'"', 1)[0].decode()
         audio = relay_player.data.split(b'data-relay-audio="', 1)[1].split(b'"', 1)[0].decode()
         relay = app.extensions["spotify_relay"]
@@ -385,11 +388,18 @@ class MyFlixTest(unittest.TestCase):
         with patch.object(relay, "_run"):
             self.assertEqual(tv.post(control, base_url=origin, headers=csrf, json=play).status_code, 204)
         receiver = app.test_client()
+        ready = app.extensions["startup_ready"] = Event()
+        self.assertEqual(tv.get("/health", base_url=origin).status_code, 503)
         self.assertEqual(receiver.get("/spotify/player/receiver", base_url=origin).status_code, 200)
         with receiver.session_transaction(base_url=origin) as browser:
             headers = {"X-CSRF-Token": browser["csrf"]}
         self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
                                        json={}).status_code, 403)
+        self.assertEqual(receiver.post("/spotify/player/token", base_url=origin,
+                                       headers={**headers, "X-Spotify-Receiver": relay.playback.receiver}).json,
+                         {"access_token": "sdk-token"})
+        ready.set()
+        self.assertEqual(tv.get("/health", base_url=origin).status_code, 200)
         timing = ["10 start-request", "120 start-http-204"]
         self.assertEqual(receiver.post(diagnostics, base_url=origin, headers=headers,
                                        json=timing).status_code, 403)
@@ -398,8 +408,6 @@ class MyFlixTest(unittest.TestCase):
             response = receiver.post(diagnostics, base_url=origin, headers=headers, json=timing)
         self.assertEqual(response.status_code, 204)
         self.assertIn("10 start-request | 120 start-http-204", logs.output[0])
-        self.assertEqual(receiver.post("/spotify/player/token", base_url=origin,
-                                       headers=headers).json, {"access_token": "sdk-token"})
         self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
                                        json={"epoch": 0}).json, {"commands": []})
         relay.playback.capture = (relay.playback.ticket, 0)
