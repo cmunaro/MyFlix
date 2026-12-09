@@ -10,7 +10,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#inside-myflix">Screenshots</a> ·
-  <a href="#spotify">Spotify</a> ·
+  <a href="docs/guide.md#set-up-spotify-sign-in">Spotify setup</a> ·
   <a href="docs/guide.md">Operating guide</a>
 </p>
 
@@ -86,7 +86,7 @@ Open `http://localhost:8090` to watch and `http://localhost:8090/admin` to manag
 
 ## Spotify
 
-Spotify QR sign-in requires a Spotify Client ID and a registered HTTPS callback that your phone can reach on the LAN. The default Docker URL at `127.0.0.1` is for the Docker host. [Set up LAN HTTPS and Spotify](docs/guide.md#lan-https-and-spotify)
+Spotify QR sign-in requires a Spotify Client ID and a trusted HTTPS callback that your phone can reach on the LAN. The setup guide covers Portainer, Docker Compose, Raspberry Pi, and source installs. [Set up Spotify sign-in](docs/guide.md#set-up-spotify-sign-in)
 
 Select the green Spotify icon beside the MyFlix logo. When QR sign-in is configured, select **Sign in** and scan the code with your phone. The centered search field puts songs, artists, albums, playlists, and podcasts in one ranked list. Use the result-type selector to narrow a search.
 
@@ -94,7 +94,7 @@ Select the green Spotify icon beside the MyFlix logo. When QR sign-in is configu
 - **Open a podcast** to browse episodes. More load as you approach the bottom, and the selected episode plays inside MyFlix.
 - **Open a Daily Mix** to play and skip tracks. Spotify can withhold the full song list for these personalized playlists.
 
-The guide covers QR setup, personal shelves, browser playback, and the optional Pi audio relay for VIDAA. [Spotify setup and playback](docs/guide.md#spotify)
+The operating guide covers personal shelves, browser playback, and the optional Pi audio relay for VIDAA. [Spotify playback](docs/guide.md#spotify)
 
 ## More about MyFlix
 

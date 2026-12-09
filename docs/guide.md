@@ -4,6 +4,8 @@
 
 A small household video library for a Raspberry Pi and a VIDAA TV browser. One MyFlix system service serves the TV interface, admin interface, and video files, and supervises its bundled VibraVid download engine. SQLite stores catalog metadata, settings, and shared household watch progress. No Node build, containers, Redis, cloud account, or transcoding service.
 
+[Run locally](#run-locally) · [Set up Spotify sign-in](#set-up-spotify-sign-in) · [Install with Portainer](#install-with-portainer) · [Install on Raspberry Pi](#raspberry-pi-service)
+
 ## Run locally
 
 Install [mise](https://mise.jdx.dev/), then from this directory:
@@ -18,6 +20,114 @@ mise run dev
 Open `http://localhost:8090` for watching and `http://localhost:8090/admin` for management. On the TV, open `http://<server-LAN-IP>:8090` and bookmark it. Downloads are ready from the admin page after startup. A default library is created under the data directory; choose another **existing absolute video folder** in admin to use your media drive. MyFlix manages the download engine automatically.
 
 Python and uv are pinned in `mise.toml`; `.python-version` keeps uv aligned with mise. `uv.lock` locks all Python dependencies, including VibraVid and Django. The exact engine Git revision is pinned in `pyproject.toml`; setup fetches that checkout into the ignored `.vibravid/` directory before installing dependencies. Git and network access are required during setup. Mise supplies Python; uv is configured not to download a different interpreter.
+
+## Set up Spotify sign-in
+
+Spotify's QR flow opens a browser on your phone. After sign-in, Spotify sends that browser back to MyFlix. The phone needs a reachable HTTPS address and must trust its certificate. For Spotify playback in the MyFlix browser, open MyFlix on that same HTTPS address.
+
+1. [Choose a LAN HTTPS address](#lan-https-and-spotify).
+2. [Get a Spotify Client ID and register the callback](#register-myflix-in-spotify).
+3. Configure [Portainer](#spotify-sign-in-in-portainer), [Docker Compose](#spotify-with-docker-compose), or [Raspberry Pi and source installs](#spotify-on-raspberry-pi-or-from-source).
+4. [Trust the certificate and scan the QR code](#trust-the-certificate-and-pair).
+
+### LAN HTTPS and Spotify
+
+Use the MyFlix host's LAN IP or a DNS name that resolves to it from the phone and TV. This guide uses `192.168.1.116` and HTTPS port `8443`. Substitute your own address and port in every step. Connect the phone to the same LAN as MyFlix. The Spotify callback stays on your LAN.
+
+| What | Example |
+|---|---|
+| MyFlix HTTPS address | `https://192.168.1.116:8443` |
+| Spotify redirect URI | `https://192.168.1.116:8443/spotify/callback` |
+| Address to test on your phone | `https://192.168.1.116:8443/health` |
+
+`127.0.0.1`, `localhost`, and `[::1]` refer to the phone itself when it follows the callback. Use the server's LAN address instead.
+
+### Register MyFlix in Spotify
+
+1. Sign in to the Spotify Developer Dashboard. Open your MyFlix app or choose **Create app** and select **Web API**. [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
+2. Open the app settings and copy the **Client ID** from **Basic Information**. That is the value for `SPOTIFY_CLIENT_ID`.
+3. Add the redirect URI under **Redirect URIs** and save. Use the exact scheme, address, port, and `/spotify/callback` path configured in MyFlix. [Spotify redirect URI rules](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)
+
+### Spotify sign-in in Portainer
+
+In **Stacks → myflix → Environment variables → Advanced mode**, add the settings below and redeploy the stack. Keep your existing storage variables.
+
+```dotenv
+MYFLIX_HTTPS_HOST=192.168.1.116
+SPOTIFY_CLIENT_ID=your_client_id
+SPOTIFY_REDIRECT_URI=https://192.168.1.116:8443/spotify/callback
+```
+
+In the **`https`** container's **Console**, choose `/bin/sh` and run:
+
+```sh
+cat /data/caddy/pki/authorities/local/root.crt
+```
+
+Copy the entire certificate, including the `BEGIN CERTIFICATE` and `END CERTIFICATE` lines, into `myflix-ca.crt`. Continue with [trusting the certificate and pairing](#trust-the-certificate-and-pair).
+
+### Spotify with Docker Compose
+
+Put the same three settings shown for [Portainer](#spotify-sign-in-in-portainer) in `.env` next to `compose.yaml`. Restart the stack and copy out its public CA certificate:
+
+```sh
+docker compose up -d --wait
+docker compose cp https:/data/caddy/pki/authorities/local/root.crt ./myflix-ca.crt
+```
+
+With either Compose or Portainer, `SPOTIFY_REDIRECT_URI` can be omitted. Compose then builds it from `MYFLIX_HTTPS_HOST` and `MYFLIX_HTTPS_PORT`, which defaults to 8443. Register the resulting URL in Spotify. `MYFLIX_BIND_IP` must allow connections on the server's LAN address. Continue with [trusting the certificate and pairing](#trust-the-certificate-and-pair).
+
+### Spotify on Raspberry Pi or from source
+
+MyFlix serves HTTP on port 8090. Run an HTTPS reverse proxy on the same host and point it at `127.0.0.1:8090`. Install `qrencode` for the sign-in image. If you also need a reverse proxy, this example uses Caddy. On Raspberry Pi OS or Debian, you can install both with `sudo apt install qrencode caddy`. On other systems, install them through your package manager. [Caddy installation](https://caddyserver.com/docs/install)
+
+Put these settings in `/etc/myflix.env` for the Raspberry Pi service, or in `.env` in the project directory for a source install.
+
+```dotenv
+MYFLIX_HOST=127.0.0.1
+MYFLIX_PORT=8090
+SPOTIFY_CLIENT_ID=your_client_id
+SPOTIFY_REDIRECT_URI=https://192.168.1.116:8443/spotify/callback
+```
+
+For systemd, apply them with `sudo systemctl restart myflix`. From source, open a shell in the project directory and run:
+
+```sh
+set -a
+. ./.env
+set +a
+mise run dev
+```
+
+For a fresh Caddy installation, use this complete `Caddyfile` and substitute your LAN address:
+
+```caddyfile
+{
+	auto_https disable_redirects
+	default_sni 192.168.1.116
+}
+
+https://192.168.1.116:8443 {
+	tls internal
+	reverse_proxy 127.0.0.1:8090 {
+		header_up Forwarded "proto=https"
+	}
+}
+```
+
+- **Caddy as a system service:** Save the file as `/etc/caddy/Caddyfile` and run `sudo systemctl restart caddy`. On the standard Debian package, the public CA certificate is at `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`. Use `sudo cp` to copy it out as `myflix-ca.crt`. If Caddy uses a custom data directory, find `caddy.AppDataDir` with `sudo -H -u caddy caddy environ` and look under its `pki/authorities/local/` folder.
+- **Caddy from a terminal:** Save the file as `Caddyfile` and run `caddy run --config ./Caddyfile` in a separate terminal. In another shell as the same user, run `caddy environ` to find `caddy.AppDataDir`. Copy `pki/authorities/local/root.crt` from that directory as `myflix-ca.crt`.
+- **An existing reverse proxy:** Add a site for the LAN HTTPS address. Proxy all paths to `http://127.0.0.1:8090`, preserve the incoming Host header with its port, and set `Forwarded: proto=https`. Use a certificate trusted by your devices or export the public CA certificate if your proxy uses a private CA.
+
+Continue with [trusting the certificate and pairing](#trust-the-certificate-and-pair).
+
+### Trust the certificate and pair
+
+1. If your proxy uses a private CA, install its public `myflix-ca.crt` as a trusted certificate authority on the phone and on the device displaying the QR code. On an iPhone or iPad, install the certificate profile and enable full trust in **Settings → General → About → Certificate Trust Settings**. On Android, look for **Install a CA certificate** in the device's security settings. On a desktop browser or TV, use its certificate authority settings. For a TV that cannot import a CA, use an HTTPS hostname with a certificate that the TV already trusts.
+2. On the phone, open `https://192.168.1.116:8443/health`. It should return `{"status":"ok"}` without a certificate prompt. If it times out, check LAN access and the proxy's listening port. If you see a certificate warning, check the device's trust settings and that the certificate covers the address you opened.
+3. On the TV or browser, open `https://192.168.1.116:8443/spotify`, choose **Sign in**, and scan the QR code. If Spotify rejects the redirect URI, compare the Dashboard entry with the MyFlix configuration, including the port and `/spotify/callback` path.
+
+If the QR code is missing, check that MyFlix received the Client ID and a valid LAN HTTPS callback after the restart or redeploy. On a native install, also check that `qrencode` is installed on the MyFlix host.
 
 ## What works
 
@@ -146,11 +256,13 @@ Start with `docker compose up`. Compose builds the MyFlix and HTTPS images and c
 ### Install with Portainer
 
 1. Select a **Docker Standalone** environment, then open **Stacks → Add stack**. Name the stack `myflix` and select **Git repository**.
-2. Select or create a source for `https://github.com/cmunaro/MyFlix.git`. Enter `refs/heads/master` as the **Repository reference** and `compose.yaml` as the **Compose path**.
-3. If you want host folders or Spotify sign-in, add the settings below under **Environment variables**. The default installation uses Docker-managed volumes.
-4. Click **Deploy the stack**. Once both containers are healthy, open `http://<docker-host-LAN-IP>:8090`.
+2. Select or create a source for `https://github.com/cmunaro/MyFlix.git`. Enter `refs/heads/master` as the **Repository reference** and `compose.yaml` as the **Compose path**. Leave **Additional paths** empty.
+3. Under **Environment variables → Advanced mode**, set `MYFLIX_HTTPS_HOST=192.168.1.116`, using your Docker host's LAN IP or a hostname your devices can resolve. If you want to use existing host folders, add the [storage variables](#storage-directories-in-portainer). Otherwise Docker creates the `myflix_data` and `myflix_tls` volumes.
+4. Click **Deploy the stack**. Once both containers are healthy, open `http://192.168.1.116:8090` on your TV or `http://192.168.1.116:8090/admin` for Admin. Substitute your Docker host's LAN IP in these URLs.
 
-The Git stack works with Community and Business Edition. The HTTPS image includes its Caddy config, so the stack can build entirely from the Git checkout with named volumes. [Portainer Git stack documentation](https://docs.portainer.io/user/docker/stacks/add#option-3-git-repository)
+The Git stack works with Community and Business Edition. The HTTPS image includes its Caddy config. Both published ports, 8090 for HTTP and 8443 for HTTPS, appear on the `myflix` container. [Portainer Git stack documentation](https://docs.portainer.io/user/docker/stacks/add#option-3-git-repository)
+
+For QR sign-in and certificate trust, follow the [Portainer Spotify setup](#spotify-sign-in-in-portainer).
 
 ### Storage directories in Portainer
 
@@ -167,26 +279,14 @@ Each setting is optional. With both unset, Docker stores everything in the exist
 
 To keep existing data when changing a storage path, stop MyFlix and copy the current files to the new location before redeploying. Changing a variable switches mounts. The old files remain in their original location. [Updates and backup](#updates-and-backup)
 
-### LAN HTTPS and Spotify
+#### SQLite cannot open the database
 
-Spotify sends the phone's browser to MyFlix after QR sign-in. Use a LAN hostname or address that your phone can reach over HTTPS. A callback at `127.0.0.1`, `localhost`, or `[::1]` points back to the phone itself, so MyFlix rejects it. Keep `MYFLIX_BIND_IP` on its default or set it to the host's LAN IP.
+If MyFlix exits with `unable to open database file`, open the **myflix** container's **Inspect** view in Portainer. Under **Mounts**, find the entry with destination `/var/lib/myflix`. Under **Config**, check **User** for the UID and GID MyFlix runs as.
 
-Get the Client ID and register the URL in the Spotify Dashboard, then add these settings to `.env` next to `compose.yaml`. Replace the example hostname and Client ID with your own values. [Register MyFlix in Spotify](#register-myflix-in-spotify)
+- For a bind mount, use the mount's **Source** path on the Docker host. The service user needs write access to that directory and any existing `myflix.sqlite3-wal` and `myflix.sqlite3-shm` files. It also needs to own an existing `myflix.sqlite3` file because MyFlix sets its permissions to `0600`. Check the directory and file ownership on the host before changing `MYFLIX_UID` and `MYFLIX_GID` or granting access to the configured user.
+- For a named data volume, use the default UID and GID `1000:1000`, unless you already prepared the volume for a different account. Clear any accidental UID or GID overrides in the stack's environment variables.
 
-```dotenv
-MYFLIX_HTTPS_HOST=myflix.home.arpa
-SPOTIFY_CLIENT_ID=your_client_id
-SPOTIFY_REDIRECT_URI=https://myflix.home.arpa:8443/spotify/callback
-```
-
-If you omit `SPOTIFY_REDIRECT_URI`, Compose builds the URL from `MYFLIX_HTTPS_HOST` and `MYFLIX_HTTPS_PORT` (8443 by default). Register that exact URL in Spotify either way. `MYFLIX_PORT` changes the HTTP port, and `MYFLIX_BIND_IP` limits both listeners to a particular host address.
-
-```sh
-docker compose up -d --wait
-docker compose cp https:/data/caddy/pki/authorities/local/root.crt ./myflix-ca.crt
-```
-
-Install `myflix-ca.crt` as a trusted certificate authority on the phone and on the device running the MyFlix browser. On the phone, open `https://myflix.home.arpa:8443/health` and check for `{"status":"ok"}` without a certificate prompt. Then open `https://myflix.home.arpa:8443/spotify` on the TV to pair. Full tracks need Spotify Premium and a browser that supports protected audio. The optional Spotify Pi audio relay requires the native installation.
+Redeploy after correcting access. Keep the existing volume and database files so MyFlix can reuse its catalog and watch progress.
 
 ### Updates and backup
 
@@ -233,7 +333,7 @@ curl http://127.0.0.1:8090/health
 
 Use on a trusted home LAN. TV browsing/playback and progress updates are available to LAN clients; admin management and download operations are password-free for anyone who can reach the service. All writes require CSRF tokens. No admin password environment variable is needed; existing `MYFLIX_ADMIN_PASSWORD` values are ignored and can be removed. Do not port-forward the service. Remote access needs a VPN or an authenticated TLS reverse proxy. MyFlix does not provide multi-user profiles. Removing a video in admin deletes the selected library file while retaining catalog details and watch history; staging originals and sidecars remain.
 
-To serve the whole app over HTTPS, bind MyFlix to loopback with `MYFLIX_HOST=127.0.0.1` and keep `MYFLIX_PORT=8090` for the backend. On the existing LAN TLS listener, proxy all paths to `127.0.0.1:8090`, preserve the Host header, and send `Forwarded: proto=https`. On the LAN address, listen on the old HTTP port and return a 308 redirect to the HTTPS origin with the original path and query string. MyFlix sets separate Secure session cookies on HTTPS.
+For LAN HTTPS, follow the [native reverse proxy instructions](#spotify-on-raspberry-pi-or-from-source). To keep old HTTP bookmarks working, your proxy can listen on the old LAN port and return a 308 redirect to the HTTPS origin with the original path and query string. MyFlix sets separate Secure session cookies on HTTPS.
 
 Stream `/media/` responses as the backend sends them. TVs can ask for an open-ended byte range and wait for the first bytes before decoding. In Lighttpd, set `server.stream-response-body = 2` inside the HTTPS listener's `$HTTP["url"] =~ "^/media/"` condition to keep buffering bounded on the Pi.
 
@@ -262,22 +362,7 @@ To curate Spotify Home manually, place `spotify-home.json` beside the MyFlix dat
 
 ### Set up sign-in and playback
 
-#### Register MyFlix in Spotify
-
-1. Sign in to the Spotify Developer Dashboard. Open your existing MyFlix app or choose **Create app** and select **Web API**. [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. In the app settings, copy the **Client ID** from **Basic Information** into `SPOTIFY_CLIENT_ID`. MyFlix uses the Client ID for sign-in.
-3. Under **Redirect URIs**, add the HTTPS URL your phone will use on the LAN, for example `https://myflix.home.arpa:8443/spotify/callback`, and save. Use the same scheme, hostname, port, and path in `SPOTIFY_REDIRECT_URI`. [Spotify redirect URI rules](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)
-
-For Docker, follow the [LAN HTTPS and Spotify setup](#lan-https-and-spotify). On the native installation, install `qrencode` and put the registered values in `/etc/myflix.env`. For example, with HTTPS on port 8443:
-
-```dotenv
-SPOTIFY_CLIENT_ID=your_client_id
-SPOTIFY_REDIRECT_URI=https://myflix.home.arpa:8443/spotify/callback
-```
-
-For a callback-only setup, bind a TLS reverse proxy to your LAN address and forward `GET /spotify/callback` to MyFlix. Preserve the callback hostname and port in the Host header and send `Forwarded: proto=https`. When using a private CA, set `SPOTIFY_LAN_CA_FILE` to its public PEM certificate to make the certificate available at `/spotify/pair/certificate` for phone setup. Apply the environment changes with `sudo systemctl restart myflix`.
-
-For full tracks inside MyFlix, use Spotify Premium with a browser that supports protected audio. Let the LAN TLS listener proxy `/spotify`, its subpaths, and `/static/` over loopback, preserving the Host header and forwarding `proto=https` in the `Forwarded` header. You can also [serve the whole app over HTTPS](#raspberry-pi-service) and redirect old HTTP bookmarks to it. Open `/spotify` on that trusted HTTPS origin and pair again to approve playback permissions. MyFlix sends the Spotify Web Playback SDK a short-lived access token over HTTPS and keeps the refresh token on the server. [Spotify Web Playback SDK requirements](https://developer.spotify.com/documentation/web-playback-sdk)
+Start with the [Spotify sign-in guide](#set-up-spotify-sign-in) for your installation. For full tracks, use Spotify Premium and a browser that supports protected audio. Open `/spotify` on the same HTTPS origin as the registered redirect URI. If you paired from the HTTP address earlier, pair again on HTTPS to approve playback permissions. MyFlix sends the Spotify Web Playback SDK a short-lived access token over HTTPS and keeps the refresh token on the server. [Spotify Web Playback SDK requirements](https://developer.spotify.com/documentation/web-playback-sdk)
 
 On the TV, open **Spotify → account name or Sign in → Widevine test** to check whether the browser can play a public encrypted sample. The test uses Shaka’s public demo stream and license server and reports the result in the MyFlix service journal. A pass establishes decryption for that sample.
 
