@@ -399,8 +399,14 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
                                        json={"epoch": 0}).json,
                          {"commands": [{**command, "generation": relay.playback.generation}]})
-        with patch.object(relay, "audio", return_value=(b"test audio",)):
-            self.assertEqual(phone.get(audio, base_url=origin).data, b"test audio")
+        media_client = app.test_client()
+        with patch.object(relay, "audio", return_value=(b"test audio",)) as stream:
+            response = media_client.get(audio, base_url=origin)
+            self.assertEqual(response.data, b"test audio")
+            self.assertNotIn("Set-Cookie", response.headers)
+            response = media_client.get(audio.replace(".mp3", ".pcm"), base_url=origin)
+            self.assertEqual(response.content_type, "application/octet-stream")
+            stream.assert_called_with(relay.playback.ticket, 0, pcm=True)
         self.assertEqual(phone.get(audio.replace("0.mp3", "bad.mp3"), base_url=origin).status_code, 404)
         first_receiver = relay.playback.receiver
         self.assertEqual(tv.post(control, base_url=origin, headers=csrf,
@@ -408,6 +414,13 @@ class MyFlixTest(unittest.TestCase):
         self.assertIsNone(relay.playback.ticket)
         self.assertEqual(relay.playback.receiver, first_receiver)
         self.assertFalse(relay.playback.stopped.is_set())
+        resume = {"action": "resume", "value": 5000, "epoch": 2, "resume_uri": command["value"]}
+        self.assertEqual(tv.post(control, base_url=origin, headers=csrf, json=resume).status_code, 204)
+        queued = receiver.post("/spotify/player/receiver", base_url=origin, headers=headers,
+                               json={"epoch": 0}).json["commands"]
+        self.assertEqual(queued[-1], {"action": "play", "value": command["value"], "epoch": 2,
+                                     "generation": relay.playback.generation, "position": 5000})
+        self.assertEqual(relay.playback.receiver, first_receiver)
         self.assertEqual(app.extensions["spotify_relay_grant"](), relay.playback.grant)
         self.assertEqual(tv.post("/spotify/sign-out", base_url=origin, headers=csrf).status_code, 303)
         self.assertIsNone(relay.receiver_grant(relay.playback.receiver))

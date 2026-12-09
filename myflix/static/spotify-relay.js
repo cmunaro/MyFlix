@@ -17,21 +17,28 @@
     var uri;
     var queue = [];
     var sending = false;
+    var pcmActive = false;
+    var pcm = window.MyFlixSpotifyPCM && window.MyFlixSpotifyPCM(audioStarted, audioWaiting, pcmFailure);
 
     function stopAudio() {
       audible = false;
+      pcmActive = false;
+      if (pcm) { pcm.stop(); }
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
     }
 
+    function clock() { return pcmActive ? pcm.time() : audio.currentTime; }
+
     function position() {
-      if (!playing || !audio.getAttribute('src') || !isFinite(audio.currentTime)) { return playhead; }
-      var current = offset + Math.max(0, audio.currentTime * 1000 - startedAt);
+      var seconds = clock();
+      if (!playing || (!pcmActive && !audio.getAttribute('src')) || !isFinite(seconds)) { return playhead; }
+      var current = offset + Math.max(0, seconds * 1000 - startedAt);
       if (lastState && lastState.repeat_mode === 2 && lastState.duration > 0 && current >= lastState.duration) {
         startedAt += lastState.duration - offset;
         offset = playhead = 0;
-        current = Math.max(0, audio.currentTime * 1000 - startedAt);
+        current = Math.max(0, seconds * 1000 - startedAt);
       }
       playhead = Math.max(playhead, current);
       return playhead;
@@ -66,8 +73,10 @@
         if (!success && item.command.action !== 'repeat' && item.command.epoch === epoch && active) {
           playing = false;
           stopAudio();
-          onStatus(xhr.status === 409 ? 'The Pi Spotify player is busy. Press Play to retry.' :
-            'The Pi couldn’t start Spotify. Press Play to retry.', true, lastState);
+          var message = 'The Pi couldn’t start Spotify. Press Play to retry.';
+          if (xhr.status === 409) { message = 'The Pi Spotify player is busy. Press Play to retry.'; }
+          if (xhr.status === 401 || xhr.status === 403) { message = 'Reopen Spotify to refresh this TV’s session.'; }
+          onStatus(message, true, lastState);
           established = false;
         }
         dispatch();
@@ -75,7 +84,9 @@
     }
 
     function send(action, value, complete, needAudio) {
-      queue.push({command: {action: action, value: value, epoch: epoch, audio: needAudio === true}, complete: complete});
+      var command = {action: action, value: value, epoch: epoch, audio: needAudio === true};
+      if (action === 'resume') { command.resume_uri = trackUri || uri; }
+      queue.push({command: command, complete: complete});
       dispatch();
     }
 
@@ -86,6 +97,11 @@
       if (!playing) { return; }
       onStatus('Waiting for Spotify audio…');
       var starting = epoch;
+      if (pcm) {
+        pcmActive = true;
+        pcm.play(audioUrl.replace(/\/0\.mp3$/, '/' + epoch + '.pcm'));
+        return;
+      }
       audio.src = audioUrl.replace(/\/0\.mp3$/, '/' + epoch + '.mp3');
       var promise = audio.play();
       if (promise) {
@@ -98,11 +114,21 @@
       }
     }
 
-    audio.addEventListener('playing', function () {
+    function audioStarted() {
       audible = playing;
       if (audible) { onStatus(''); }
-    });
-    audio.addEventListener('waiting', function () { audible = false; });
+    }
+    function audioWaiting() { audible = false; }
+    function pcmFailure(unsupported) {
+      if (!pcmActive || !playing) { return; }
+      stopAudio();
+      playing = false;
+      if (unsupported) { pcm = null; }
+      onStatus('Couldn’t open the Pi audio stream. Press Play to retry.', true, lastState);
+    }
+
+    audio.addEventListener('playing', function () { if (!pcmActive) { audioStarted(); } });
+    audio.addEventListener('waiting', function () { if (!pcmActive) { audioWaiting(); } });
     audio.addEventListener('error', function () {
       if (playing && audio.getAttribute('src')) {
         playing = false;
@@ -126,7 +152,7 @@
           if (active && status.state) {
             var track = status.state.track_window && status.state.track_window.current_track;
             if (track && track.uri) {
-              if (trackUri && trackUri !== track.uri) { resetPosition(0, audio.currentTime * 1000); }
+              if (trackUri && trackUri !== track.uri) { resetPosition(0, clock() * 1000); }
               trackUri = track.uri;
             }
             lastState = status.state;

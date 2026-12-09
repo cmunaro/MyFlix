@@ -127,6 +127,10 @@ def create_app(config=None):
 
     @app.before_request
     def protect():
+        # Native media requests may arrive without the TV page's cookie. The
+        # audio URL already has its own capability and must not set a new session.
+        if request.endpoint == "spotify_relay_audio":
+            return
         if "csrf" not in session:
             session["csrf"] = secrets.token_hex(24)
         if request.method == "POST":
@@ -326,6 +330,7 @@ def create_app(config=None):
             abort(400)
         action, value = body.get("action"), body.get("value")
         audio_required = body.get("audio", False)
+        resume_uri = body.get("resume_uri")
         valid = (action in ("prepare", "pause", "close") and value is None or
                  action == "resume" and (value is None or type(value) is int and 0 <= value <= 24 * 60 * 60 * 1000) or
                  action == "play" and isinstance(value, str) and
@@ -335,16 +340,19 @@ def create_app(config=None):
                  action == "repeat" and type(value) is bool)
         if not valid or type(audio_required) is not bool or audio_required and action not in ("play", "resume", "seek", "skip"):
             abort(400)
+        if resume_uri is not None and (action != "resume" or not isinstance(resume_uri, str) or not re.fullmatch(
+                r"spotify:(?:track|album|playlist|artist):[a-zA-Z0-9]{22}", resume_uri)):
+            abort(400)
         try:
-            relay.control(grant, ticket, action, value, body["epoch"], audio_required)
+            relay.control(grant, ticket, action, value, body["epoch"], audio_required, resume_uri)
         except RelayBusy:
             abort(409)
         if action in ("prepare", "play"):
             spotify_pairs.remember_relay(grant)
         return "", 204
 
-    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.mp3")
-    def spotify_relay_audio(ticket, epoch):
+    @app.get("/spotify/player/relay-audio/<ticket>/<int:epoch>.<any(mp3,pcm):format>")
+    def spotify_relay_audio(ticket, epoch, format):
         if not relay or not spotify_playback_origin():
             abort(404)
         # The TV's native media request can omit the browser's session cookie.
@@ -353,6 +361,8 @@ def create_app(config=None):
             relay_ticket_signer.loads(ticket, max_age=4 * 60 * 60)
         except BadSignature:
             abort(404)
+        if format == "pcm":
+            return Response(relay.audio(ticket, epoch, pcm=True), mimetype="application/octet-stream")
         return Response(relay.audio(ticket, epoch), mimetype="audio/mpeg")
 
     @app.get("/widevine-test")

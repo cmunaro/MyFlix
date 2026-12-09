@@ -58,7 +58,7 @@
     } else {
       update.state = null;
       status('');
-      player[command.action](command.value);
+      player[command.action](command.value, command.position);
     }
   }
 
@@ -75,7 +75,7 @@
       if (!result) { return; }
       return result.commands.reduce(function (prior, command) {
         return prior.then(function () { return run(command); });
-      }, Promise.resolve()).then(function () { window.setTimeout(poll, 750); });
+      }, Promise.resolve()).then(function () { window.setTimeout(poll, 250); });
     }).catch(function () { window.setTimeout(poll, 1500); });
   }
 

@@ -6,6 +6,7 @@
     var player;
     var device;
     var pending;
+    var pendingPosition;
     var command = 0;
     var starting = false;
     var pauseAfterStart = false;
@@ -217,10 +218,12 @@
     function playPending() {
       if (stopped || starting || !device || !pending) { return; }
       var uri = pending;
+      var position = pendingPosition;
       var generation = ++command;
       pending = '';
       starting = true;
       var body = uri.indexOf('spotify:track:') === 0 ? {uris: [uri]} : {context_uri: uri};
+      if (typeof position === 'number' && position > 0) { body.position_ms = position; }
       token().then(function (access) {
         if (generation !== command) { return; }
         return remote(access, 'play', '', body).then(function (response) {
@@ -241,6 +244,7 @@
         if (generation === command) {
           onStatus(error.message);
           pending = uri;
+          pendingPosition = position;
         } else {
           playPending();
         }
@@ -325,7 +329,7 @@
     }
 
     return {
-      play: function (uri) {
+      play: function (uri, position) {
         startTrace(device ? 'select-ready' : 'select-connecting');
         expectedTrack = uri.indexOf('spotify:track:') === 0 ? uri : '';
         lastState = null;
@@ -333,6 +337,7 @@
         command += 1;
         pauseAfterStart = false;
         pending = uri;
+        pendingPosition = position;
         activate();
         onStatus(device ? 'Starting full playback…' : 'Connecting to Spotify…');
         playPending();

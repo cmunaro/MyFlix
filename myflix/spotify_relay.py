@@ -34,6 +34,9 @@ class Playback:
     generation: int = 0
     audio_env: dict | None = None
     stopped: threading.Event = field(default_factory=threading.Event)
+    last_receiver_report: float = field(default_factory=time.monotonic)
+    not_ready_since: float | None = None
+    was_ready: bool = False
 
 
 class SpotifyRelay:
@@ -75,8 +78,13 @@ class SpotifyRelay:
         playback.blocked_stream = -1
         playback.status = {key: value for key, value in playback.status.items() if key in ("ready", "fatal")}
 
-    def control(self, grant, ticket, action, value, epoch, audio_required=False):
+    def control(self, grant, ticket, action, value, epoch, audio_required=False, resume_uri=None):
         with self.lock:
+            position = None
+            previous = self.playback
+            if action == "resume" and resume_uri and (not previous or previous.ticket is None):
+                # The TV may have lost its control lease while the browser and account stayed warm.
+                action, value, position = "play", resume_uri, value
             if action in ("prepare", "play"):
                 self.warm(grant)
             if action == "prepare":
@@ -105,8 +113,11 @@ class SpotifyRelay:
                     playback.status.pop("stream_epoch", None)
                 if action == "pause":
                     playback.blocked_stream = epoch
-                playback.commands.append({"action": action, "value": value, "epoch": epoch,
-                                          "generation": playback.generation, "audio_required": audio_required})
+                command = {"action": action, "value": value, "epoch": epoch,
+                           "generation": playback.generation, "audio_required": audio_required}
+                if position is not None:
+                    command["position"] = position
+                playback.commands.append(command)
                 playback.last_seen = time.monotonic()
             self.lock.notify_all()
 
@@ -132,6 +143,14 @@ class SpotifyRelay:
                 return None
             if not playback.status:
                 self.logger.info("Spotify Pi receiver connected to MyFlix")
+            playback.last_receiver_report = time.monotonic()
+            if updates.get("ready") is True:
+                if not playback.status.get("ready"):
+                    self.logger.info("Spotify Pi receiver is ready to play")
+                playback.was_ready = True
+                playback.not_ready_since = None
+            elif playback.was_ready and playback.not_ready_since is None:
+                playback.not_ready_since = playback.last_receiver_report
             if updates.get("generation") == playback.generation:
                 playback.status.update(updates)
             else:
@@ -217,6 +236,8 @@ class SpotifyRelay:
                         self._release(playback)
                         self.lock.notify_all()
                     fatal = playback.status.get("fatal") is True
+                    stalled = now - playback.last_receiver_report > 95
+                    disconnected = playback.not_ready_since and now - playback.not_ready_since > 20
                 if now - last_grant_check > 60:
                     last_grant_check = now
                     if not self.valid_grant(playback.grant):
@@ -224,6 +245,8 @@ class SpotifyRelay:
                         break
                 if fatal:
                     raise RuntimeError("The Spotify receiver reported a fatal error")
+                if stalled or disconnected:
+                    raise RuntimeError("The Spotify receiver stopped reporting a ready device")
                 if browser.poll() is not None or pulse.poll() is not None:
                     raise RuntimeError("The Pi Spotify player exited")
         except (OSError, RuntimeError, subprocess.SubprocessError):
@@ -257,15 +280,16 @@ class SpotifyRelay:
                 process.kill()
                 process.wait()
 
-    def audio(self, ticket, epoch):
+    def audio(self, ticket, epoch, pcm=False):
         if not self.stream_requests.acquire(blocking=False):
             return
         try:
-            yield from self._audio(ticket, epoch)
+            yield from self._audio(ticket, epoch, pcm)
         finally:
             self.stream_requests.release()
 
-    def _audio(self, ticket, epoch):
+    def _audio(self, ticket, epoch, pcm):
+        started = time.monotonic()
         with self.lock:
             def available():
                 playback = self.playback
@@ -284,7 +308,7 @@ class SpotifyRelay:
                 return playback.ticket == ticket and playback.epoch == epoch and not playback.stopped.is_set()
 
             source = subprocess.Popen([self.tools["parec"], "--device=myflix_spotify.monitor", "--raw",
-                                       "--format=s16le", "--latency-msec=75", "--rate=44100", "--channels=2"],
+                                       "--format=s16le", "--latency-msec=40", "--rate=44100", "--channels=2"],
                                       env=playback.audio_env, stdout=subprocess.PIPE, bufsize=0)
             # Detect the opening sound in the same capture that feeds the MP3 encoder.
             # Keep its initial samples instead of opening a second capture after the song starts.
@@ -307,6 +331,19 @@ class SpotifyRelay:
             else:
                 if current():
                     self.logger.info("Spotify Pi receiver produced no audio before the stream deadline")
+                return
+            with self.lock:
+                if current():
+                    playback.status["stream_epoch"] = epoch
+            self.logger.info("Started the Spotify Pi audio stream (%s, %.2fs from request)",
+                             "PCM" if pcm else "MP3", time.monotonic() - started)
+            if pcm:
+                yield b"".join(opening)
+                while current():
+                    chunk = source.stdout.read(7056)
+                    if not chunk:
+                        break
+                    yield chunk
                 return
             encoder = subprocess.Popen([self.tools["lame"], "--silent", "-r", "-s", "44.1", "--bitwidth", "16",
                                         "--signed", "--little-endian", "-m", "j", "-b", "96", "--flush", "-", "-"],
@@ -331,10 +368,6 @@ class SpotifyRelay:
 
             feeder = threading.Thread(target=feed, daemon=True)
             feeder.start()
-            with self.lock:
-                if current():
-                    playback.status["stream_epoch"] = epoch
-            self.logger.info("Started the Spotify Pi audio stream")
             while current():
                 chunk = encoder.stdout.read1(4096)
                 if not chunk:
