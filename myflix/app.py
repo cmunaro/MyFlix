@@ -77,7 +77,7 @@ def create_app(config=None):
     try:
         spotify_oauth = SpotifyOAuth.configure(app.config["SPOTIFY_CLIENT_ID"], app.config["SPOTIFY_REDIRECT_URI"])
     except ValueError:
-        app.logger.warning("Invalid SPOTIFY_REDIRECT_URI. Spotify sign-in is unavailable.")
+        app.logger.warning("Invalid SPOTIFY_REDIRECT_URI. Use a registered HTTPS callback reachable from the phone.")
         spotify_oauth = None
     spotify_pairs = SpotifyAccounts(database, spotify_oauth)
     relay = None
@@ -455,7 +455,7 @@ def create_app(config=None):
         notice = ""
         status = ""
         if not spotify_oauth:
-            notice = "TV sign-in needs a Spotify Client ID and a registered HTTPS callback."
+            notice = "TV sign-in needs a Spotify Client ID and a registered HTTPS callback your phone can reach on the LAN."
         elif not spotify_qrencode:
             notice = "Install qrencode on the MyFlix server to enable TV sign-in."
         elif not grant or reconnect:
@@ -538,7 +538,8 @@ def create_app(config=None):
 
     @app.get("/spotify/callback")
     def spotify_callback():
-        if not spotify_oauth or request.host.lower() != spotify_oauth.callback.netloc.lower():
+        if (not spotify_oauth or not request.is_secure
+                or request.host.lower() != spotify_oauth.callback.netloc.lower()):
             abort(400, "Spotify returned to the wrong MyFlix address.")
         state = request.args.get("state", "")
         code = request.args.get("code", "")

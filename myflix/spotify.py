@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 from http.client import HTTPSConnection, HTTPException
+from ipaddress import IPv6Address, ip_address
 from itertools import zip_longest
 from pathlib import Path
 from threading import Lock
@@ -68,6 +69,15 @@ class SpotifyOAuth:
         if (callback.path != "/spotify/callback" or callback.query or callback.fragment
                 or not callback.hostname or callback.username is not None or callback.scheme != "https"):
             raise ValueError("Spotify TV sign-in requires an HTTPS callback")
+        host = callback.hostname.rstrip(".")
+        try:
+            address = ip_address(host)
+        except ValueError:
+            address = None
+        if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        if host.rsplit(".", 1)[-1] == "localhost" or (address and (address.is_loopback or address.is_unspecified)):
+            raise ValueError("Spotify TV sign-in requires a callback reachable from the phone on the LAN")
         # Reject malformed or out-of-range ports during config validation.
         if callback.port == 0:
             raise ValueError("Invalid Spotify callback port")

@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_sni {$MYFLIX_HTTPS_HOST}
+	skip_install_trust
+}
+
+(myflix) {
+	reverse_proxy 127.0.0.1:8090 {
+		header_up Forwarded "proto={scheme}"
+	}
+}
+
+http://:8080 {
+	import myflix
+}
+
+https://{$MYFLIX_HTTPS_HOST}:8443 {
+	tls internal
+	import myflix
+}

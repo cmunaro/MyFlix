@@ -52,6 +52,18 @@ cd MyFlix
 
 **Use a trusted home network.** Admin is password-free. For remote access, use a VPN or an authenticated TLS reverse proxy. [Service setup and security](docs/guide.md#raspberry-pi-service)
 
+### Run with Docker Compose
+
+Run this from the project directory.
+
+```sh
+docker compose up
+```
+
+The startup log shows the HTTPS URL. By default, open `https://127.0.0.1:8443` on the Docker host after trusting the generated local CA. For TV playback over HTTP, open `http://<server-LAN-IP>:8090`. Docker creates the data and TLS volumes automatically. If you already built an older Compose image, run `docker compose up --build` once to refresh it. [LAN HTTPS, Spotify sign-in, and media drives](docs/guide.md#docker-compose)
+
+To use your own folders, set `MYFLIX_DATA_DIR` and `MYFLIX_VIDEO_DIR` in the Portainer stack or in Compose's `.env`. [Storage directory setup](docs/guide.md#storage-directories-in-portainer)
+
 <details>
 <summary><strong>Run from source with mise</strong></summary>
 
@@ -72,6 +84,8 @@ Open `http://localhost:8090` to watch and `http://localhost:8090/admin` to manag
 
 ## Spotify
 
+Spotify QR sign-in requires a Spotify Client ID and a registered HTTPS callback that your phone can reach on the LAN. The default Docker URL at `127.0.0.1` is for the Docker host. [Set up LAN HTTPS and Spotify](docs/guide.md#lan-https-and-spotify)
+
 Select the green Spotify icon beside the MyFlix logo. When QR sign-in is configured, select **Sign in** and scan the code with your phone. The centered search field puts songs, artists, albums, playlists, and podcasts in one ranked list. Use the result-type selector to narrow a search.
 
 - **Open an album** to see its track list, then select a song or use **Play album**.
@@ -85,6 +99,7 @@ The guide covers QR setup, personal shelves, browser playback, and the optional 
 | I want to… | Read |
 | --- | --- |
 | Set up a media drive, update MyFlix, or configure HTTPS | [Raspberry Pi service](docs/guide.md#raspberry-pi-service) |
+| Run MyFlix in a container | [Docker Compose](docs/guide.md#docker-compose) |
 | Manage the catalog, download notices, and queue | [Manage your collection](docs/guide.md#manage-your-collection) |
 | Follow a series or download individual episodes | [Series downloads and watch history](docs/guide.md#series-downloads-and-watch-history) |
 | Check TV controls, codec support, and playback behavior | [TV compatibility](docs/guide.md#tv-compatibility) · [TV controls](docs/guide.md#tv-controls-and-episode-transitions) |

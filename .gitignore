@@ -3,6 +3,10 @@ __pycache__/
 *.pyc
 .env
 data/
+/docker-data/
+/media/
+/compose.override.yaml
+/myflix-ca.crt
 .mise-data/
 .vibravid/
 .DS_Store

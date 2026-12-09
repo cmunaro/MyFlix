@@ -113,13 +113,20 @@ class MyFlixTest(unittest.TestCase):
         response = self.client.get("/spotify/account")
         self.assertIn(b"registered HTTPS callback", response.data)
         self.assertEqual(self.client.get("/spotify/callback?code=unused").status_code, 400)
-        app = create_app({
-            "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
-            "SPOTIFY_REDIRECT_URI": "http://127.0.0.1:8090/spotify/callback",
-        })
-        response = app.test_client().get("/spotify/account", base_url="http://127.0.0.1:8090")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"registered HTTPS callback", response.data)
+        invalid_origins = ("http://myflix.home.arpa:8443", "https://127.0.0.1:8443",
+                           "https://localhost.:8443", "https://[::1]:8443", "https://[::ffff:127.0.0.1]:8443",
+                           "https://0.0.0.0:8443")
+        for origin in invalid_origins:
+            with self.subTest(origin=origin):
+                app = create_app({
+                    "TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
+                    "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback",
+                })
+                client = app.test_client()
+                response = client.get("/spotify/account")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b"registered HTTPS callback your phone can reach", response.data)
+                self.assertEqual(client.get("/spotify/pair/qr").status_code, 404)
 
     def test_spotify_qr_pairs_the_tv_with_a_separate_phone_session(self):
         origin = "https://192.168.1.38:8443"
@@ -152,6 +159,9 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "waiting")
 
         with patch("myflix.spotify._spotify_json") as upstream:
+            response = phone.get("/spotify/callback", base_url=origin.replace("https:", "http:"),
+                                 query_string={"state": state, "code": "none"})
+            self.assertEqual(response.status_code, 400)
             response = phone.get("/spotify/callback", base_url=origin, query_string={"state": "x" * 43, "code": "none"})
             self.assertEqual(response.status_code, 400)
             upstream.assert_not_called()

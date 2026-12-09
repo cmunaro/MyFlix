@@ -70,7 +70,10 @@ def main():
                 relay.warm(grant)
         engine_worker = threading.Thread(target=start_services, name="engine-monitor", daemon=True)
         engine_worker.start()
-        server.print_listen("Serving on http://{}:{}")
+        if public_url := os.environ.get("MYFLIX_PUBLIC_URL"):
+            logging.getLogger("myflix").info("Open MyFlix at %s", public_url)
+        else:
+            server.print_listen("Serving on http://{}:{}")
         server.run()
     except KeyboardInterrupt:
         pass
