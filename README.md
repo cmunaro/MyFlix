@@ -113,6 +113,7 @@ Select **Sign in** on the TV, scan the QR code with your phone, and approve acce
 
 For manually curated Spotify Home shelves, place `spotify-home.json` beside the MyFlix database. Use the keys `quick_picks`, `recent`, `made_for_you`, `favourite_mixes`, and `suggested_stations`, each with a list of cards containing `title`, `link` and optional `artwork`. Use standard Spotify links. MyFlix reads the file on Home and shows these cards to signed-in household users. Update the file to change the selection. Liked Songs, Following artists, and Your playlists still use the connected account.
 
+Playlists in **Made for you**, **Your favourite mixes**, and **Suggested stations** open the player directly. Spotify can restrict access to their track lists through its Web API.
 
 To enable QR sign-in, install `qrencode`, create a Web API app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), and register a trusted HTTPS URL ending in `/spotify/callback`. The phone needs to reach that URL. For a callback-only setup, bind a TLS reverse proxy to your LAN address and forward `GET /spotify/callback` to MyFlix, preserving the callback hostname and port in the Host header. Set `SPOTIFY_CLIENT_ID` and `SPOTIFY_REDIRECT_URI` in `/etc/myflix.env` and restart the service. When using a private CA, set `SPOTIFY_LAN_CA_FILE` to its public PEM certificate to make the certificate available at `/spotify/pair/certificate` for phone setup. [Spotify redirect URI rules](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)
 

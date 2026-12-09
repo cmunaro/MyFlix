@@ -24,9 +24,12 @@
   {{ 'Connect library' if spotify_reconnect else spotify_profile or 'Sign in' }}
 </a>
 {% endblock %}
-{% macro card(kind, title, identity, artwork, shortcut=false) %}
+{% macro card(kind, title, identity, artwork, shortcut=false, play_playlist=false) %}
+{% set direct_playlist = kind == 'playlist' and play_playlist %}
 {% if kind == 'collection' %}
   {% set destination = url_for('spotify', collection=identity) %}
+{% elif direct_playlist %}
+  {% set destination = url_for('spotify', category=category, play=1, link='https://open.spotify.com/playlist/' ~ identity) %}
 {% elif kind == 'playlist' %}
   {% set destination = url_for('spotify', category=category, playlist=identity) %}
 {% elif kind == 'artist' %}
@@ -36,7 +39,7 @@
 {% else %}
   {% set destination = url_for('spotify', category=category, link='https://open.spotify.com/' ~ kind ~ '/' ~ identity) %}
 {% endif %}
-<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ destination }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}{% if kind in ('track', 'album') %} {{ playback(kind, identity) }}{% endif %}>
+<a class="tile spotify-card{% if shortcut %} spotify-shortcut{% endif %}" href="{{ destination }}" data-card data-media-id="{{ identity }}"{% if shortcut %} data-spotify-kind="{{ kind }}"{% endif %}{% if kind in ('track', 'album') or direct_playlist %} {{ playback(kind, identity) }}{% endif %}>
   <div class="tile-picture{% if not artwork %} spotify-placeholder{% endif %}">
     <img {% if artwork %}src="{{ artwork }}"{% else %}hidden{% endif %} alt=""{% if not shortcut %} loading="lazy"{% endif %}>
     {% if not artwork %}<span aria-hidden="true">{{ '♥' if identity == 'liked' else '♫' if kind == 'collection' else title[0] }}</span>{% endif %}
@@ -107,9 +110,10 @@
   <section class="tv-shelf" data-shelf>
     <h2>{{ shelf.title }}</h2>
     {% if shelf.cards %}
+    {% set play_playlist = shelf.title in ('Made for you', 'Your favourite mixes', 'Suggested stations') %}
     <div class="rail" data-rail aria-label="{{ shelf.title }}">
       {% for kind, title, identity, artwork in shelf.cards %}
-      {{ card(kind, title, identity, artwork) }}
+      {{ card(kind, title, identity, artwork, play_playlist=play_playlist) }}
       {% endfor %}
     </div>
     {% else %}

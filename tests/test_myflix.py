@@ -212,6 +212,15 @@ class MyFlixTest(unittest.TestCase):
                 for name in names:
                     self.assertIn(name, cards)
                 self.assertNotIn(b"Recently listened song", cards)
+                if heading in (b"Made for you", b"Your favourite mixes", b"Suggested stations"):
+                    self.assertIn(b'data-spotify-embed="https://open.spotify.com/embed/playlist/', cards)
+                    self.assertIn(b'play=1&amp;link=https://open.spotify.com/playlist/', cards)
+                else:
+                    self.assertNotIn(b'data-spotify-embed=', cards)
+            player = tv.get("/spotify", query_string={
+                "play": 1, "link": "https://open.spotify.com/playlist/37i9dQZF1E000000000002",
+            })
+            self.assertIn(b'data-start-embed="https://open.spotify.com/embed/playlist/37i9dQZF1E000000000002?', player.data)
             self.assertIn(b'https://mosaic.scdn.co/image/private-cover', home.data)
             self.assertNotIn(b"renewed-token", home.data)
             self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
@@ -228,6 +237,7 @@ class MyFlixTest(unittest.TestCase):
             imported = tv.get("/spotify").data
             for title in (b"Captured album", b"Captured mix", b"Captured artist", b"A followed artist"):
                 self.assertIn(title, imported)
+            self.assertIn(b'data-spotify-embed="https://open.spotify.com/embed/playlist/' + b"M" * 22, imported)
             self.assertNotIn(b"Excluded song", imported)
             self.assertNotIn(b"Recently played artist", imported)
             self.assertNotIn(b"Captured mix", phone.get("/spotify").data)
