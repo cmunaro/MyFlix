@@ -41,7 +41,7 @@ def normalize(raw, base):
     overview = translated.get("plot") or raw.get("plot") or ""
     return dict(id=identity, kind=kind, title=title.strip()[:200], series="", discovery=True,
                 source="streamingcommunity", source_url=f"{base}/it/titles/{identity}-{slug}",
-                poster=image(("cover", "poster")), backdrop=image(("background", "cover")),
+                poster=image(("cover", "poster")), backdrop=image(("background",)),
                 trailer=trailer, overview=overview[:2000] if isinstance(overview, str) else "", release="")
 
 

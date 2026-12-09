@@ -146,7 +146,7 @@ class ArtworkCache:
         results = self.engine.call("search", {"query": title, "site": "__all__"})
         return self.match(results.get("results", []), media_type, title, year)
 
-    def download(self, key, image_url):
+    def download(self, key, image_url, *, max_size=(1000, 1000)):
         data = self.read(image_url, 5 * 1024 * 1024)
         self.directory.mkdir(mode=0o700, exist_ok=True)
         temporary = None
@@ -154,7 +154,7 @@ class ArtworkCache:
             with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
                 if image.width * image.height > 8_000_000:
                     raise ArtworkError("Provider cover is too large.")
-                image.thumbnail((1000, 1000))
+                image.thumbnail(max_size)
                 with tempfile.NamedTemporaryFile(dir=self.directory, prefix=".art-", delete=False) as output:
                     temporary = Path(output.name)
                     image.convert("RGB").save(output, "JPEG", quality=85)

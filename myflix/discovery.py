@@ -18,6 +18,7 @@ FEEDS = {
     "upcoming_tv": ("calendar/v2/tv.json", 21600, "tv"),
 }
 ALL_FEEDS = {**FEEDS, **{name: (name, 86400, "") for name in SC_FEEDS}}
+BACKDROP_SIZE = (1920, 1080)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -128,12 +129,20 @@ class DiscoveryCache:
                 item[kind] = None
                 if not isinstance(url, str) or not url:
                     continue
-                key = hashlib.sha256(url.encode()).hexdigest()
+                original_key = hashlib.sha256(url.encode()).hexdigest()
+                # The variant gets a new URL so older cached JPEGs can still be served.
+                key = (hashlib.sha256(f"backdrop:{BACKDROP_SIZE}:{url}".encode()).hexdigest()
+                       if kind == "backdrop" else original_key)
                 try:
                     if not self.artwork.cached(key):
-                        self.artwork.download(key, url)
+                        if kind == "backdrop":
+                            self.artwork.download(key, url, max_size=BACKDROP_SIZE)
+                        else:
+                            self.artwork.download(key, url)
                     item[kind] = f"/discovery-artwork/{key}.jpg"
                 except ArtworkError:
+                    if key != original_key and self.artwork.cached(original_key):
+                        item[kind] = f"/discovery-artwork/{original_key}.jpg"
                     logging.warning("Discovery artwork unavailable")
         return items
 

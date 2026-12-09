@@ -86,7 +86,9 @@ class DiscoveryTest(unittest.TestCase):
         self.assertTrue(self.cache.read()["popular_tv"]["error"])
 
     def test_home_and_details_use_cached_data_without_network_or_library_entries(self):
-        items = parse_feed("popular_tv", [entry(7, overview="A story")])
+        poster_only = entry(8)
+        poster_only.pop("fanart")
+        items = parse_feed("popular_tv", [entry(7, overview="A story"), poster_only])
         items[0]["title"] = '<script>alert("x")</script>'
         with connect(self.database) as db:
             db.execute("INSERT INTO discovery_feeds(name,payload,updated) VALUES(?,?,1)", ("popular_tv", json.dumps(items)))
@@ -96,6 +98,8 @@ class DiscoveryTest(unittest.TestCase):
             home = client.get("/")
             self.assertEqual(home.status_code, 200)
             self.assertIn(b'data-media-id="discover-tv-7"', home.data)
+            self.assertIn(b'data-preview-image="https://simkl.in/fanart/34/def456_medium.jpg"', home.data)
+            self.assertIn(b'data-media-id="discover-tv-8" data-discovery data-preview-title="Title 8" data-preview-image=""', home.data)
             self.assertIn(b'&lt;script&gt;', home.data)
             class Frames(HTMLParser):
                 def handle_starttag(self, tag, attrs):

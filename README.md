@@ -32,7 +32,7 @@
 - **Watch from the sofa.** Use the D-pad to move through shelves and seasons. The fullscreen player hides its controls while you watch.
 - **Resume across devices.** MyFlix saves household watch progress, shows unfinished titles in **Continue watching**, and starts the next available episode in the same player.
 - **Keep the library current.** Import your own files or queue downloads from Admin. **Only new episodes** follows a series from its current listing, and MyFlix adds completed downloads to your chosen library.
-- **Discover what’s next.** Browse SIMKL and StreamingCommunity shelves, with YouTube trailer previews when the browser permits playback.
+- **Discover what’s next.** Browse SIMKL and StreamingCommunity shelves with fullscreen backdrop artwork up to 1080p where available and YouTube trailer previews when the browser permits playback.
 
 The Pi serves the library, Admin, and the bundled VibraVid download engine. SQLite keeps catalog data and watch progress, and the TV decodes the video.
 

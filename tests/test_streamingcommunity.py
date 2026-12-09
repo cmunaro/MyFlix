@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import html
 import io
 import json
@@ -145,7 +146,11 @@ class StreamingCommunityTest(unittest.TestCase):
     def test_background_jpeg_cache_daily_refresh_and_failure_retention(self):
         artwork = self.app.extensions["artwork"]
         output = io.BytesIO()
-        Image.new("RGB", (20, 30), "red").save(output, "WEBP")
+        Image.new("RGB", (2560, 1440), "red").save(output, "WEBP")
+        backdrop_source = normalize(title(), BASE)["backdrop"]
+        legacy_key = hashlib.sha256(backdrop_source.encode()).hexdigest()
+        with patch.object(artwork, "read", return_value=output.getvalue()):
+            artwork.download(legacy_key, backdrop_source)
         def response(action, body):
             self.assertEqual(action, "discovery")
             kind = "tv" if body["feed"] == "sc_top_tv" else "movie"
@@ -161,14 +166,23 @@ class StreamingCommunityTest(unittest.TestCase):
             self.assertEqual(call.call_count, 3)
         saved = copy.deepcopy(self.cache.read()["sc_top_movie"]["items"])
         image_url = saved[0]["poster"]
+        backdrop_url = saved[0]["backdrop"]
+        legacy_url = f"/discovery-artwork/{legacy_key}.jpg"
         self.assertTrue(image_url.startswith("/discovery-artwork/"))
+        self.assertNotEqual(backdrop_url, legacy_url)
         with patch.object(artwork, "read", side_effect=AssertionError("No request-time fetch")):
-            result = self.app.test_client().get(image_url)
-            self.assertEqual(result.status_code, 200)
-            self.assertEqual(result.mimetype, "image/jpeg")
-            self.assertTrue(result.data.startswith(b'\xff\xd8'))
-            result.close()
-            self.assertEqual(self.app.test_client().get('/discovery-artwork/invalid.jpg').status_code, 404)
+            client = self.app.test_client()
+            for url, size in ((image_url, (1000, 563)), (backdrop_url, (1920, 1080)), (legacy_url, (1000, 563))):
+                result = client.get(url)
+                self.addCleanup(result.close)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.mimetype, "image/jpeg")
+                with Image.open(io.BytesIO(result.data)) as image:
+                    self.assertEqual(image.size, size)
+            home = client.get('/')
+            self.assertIn(f'data-preview-image="{backdrop_url}"'.encode(), home.data)
+            self.assertIn(f'<img src="{image_url}"'.encode(), home.data)
+            self.assertEqual(client.get('/discovery-artwork/invalid.jpg').status_code, 404)
         with connect(self.database) as db:
             db.execute("UPDATE discovery_feeds SET next_check=0 WHERE name LIKE 'sc_%'")
         with patch.object(self.engine, "call", side_effect=TimeoutError()):

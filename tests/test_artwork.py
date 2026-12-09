@@ -72,6 +72,10 @@ class ArtworkTest(unittest.TestCase):
             client = self.app.test_client()
             home = client.get("/")
             self.assertEqual(home.status_code, 200)
+            self.assertNotIn(b'class="hero-image"', home.data)
+            self.assertIn(b'/poster" alt="" loading="lazy"', home.data)
+            (self.library / "Show" / "fanart.jpg").write_bytes(JPEG)
+            self.assertIn(f'class="hero-image" src="/art/{self.episodes[-1]["id"]}/backdrop"'.encode(), client.get("/").data)
             for item in self.items:
                 for kind in ("poster",):
                     response = client.get(f'/art/{item["id"]}/{kind}')
