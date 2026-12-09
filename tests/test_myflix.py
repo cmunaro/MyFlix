@@ -18,7 +18,7 @@ from deploy.vibravid_publish import main as publish_hook, publish
 from myflix.app import create_app
 from myflix.catalog import identify, scan
 from myflix.db import connect, settings
-from myflix.spotify import SpotifyAuthError
+from myflix.spotify import SpotifyAuthError, _personal_shelves
 
 
 class MyFlixTest(unittest.TestCase):
@@ -40,6 +40,27 @@ class MyFlixTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             return session["csrf"]
 
+    def test_spotify_home_suggests_catalog_radio_and_handles_missing_follow_permission(self):
+        artist = {"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Example artist"}
+        history = {"items": [{"context": {"uri": "spotify:album:4yP0hdKOZPNshxUOjY0cZj"},
+                              "track": {"name": "A song", "artists": [artist]}}]}
+        radio = {"playlists": {"items": [
+            {"id": "37i9dQZF1E000000000003", "name": "Example artist Radio", "owner": {"id": "spotify"}},
+            {"id": "37i9dQZF1E000000000004", "name": "Example artist fan Radio", "owner": {"id": "fan"}},
+            {"id": "37i9dQZF1E000000000005", "name": "Other artist Radio", "owner": {"id": "spotify"}},
+        ]}}
+        with patch("myflix.spotify._spotify_json", side_effect=[
+                history, {"items": []}, SpotifyAuthError(403), radio]) as upstream:
+            shelves, _, _, unavailable = _personal_shelves("test-token")
+        self.assertFalse(unavailable)
+        by_title = {shelf.title: shelf for shelf in shelves}
+        self.assertEqual(by_title["Recently played"].cards, (("artist", artist["name"], artist["id"], ""),))
+        stations = by_title["Suggested stations"].cards
+        self.assertEqual([station[1] for station in stations], ["Example artist Radio"])
+        self.assertTrue(by_title["Following artists"].reconnect)
+        params = parse_qs(urlsplit(upstream.call_args.args[1]).query)
+        self.assertEqual(params["q"], ["Example artist Radio"])
+
     def test_spotify_home_shows_browse_shelves_and_hides_library_actions(self):
         response = self.client.get("/spotify")
         self.assertEqual(response.status_code, 200)
@@ -54,7 +75,10 @@ class MyFlixTest(unittest.TestCase):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
         self.assertIn(b'data-rail aria-label="Quick picks continued"', response.data)
         self.assertIn(b'id="spotify-feature-title"', response.data)
-        self.assertEqual(response.data.count(b'data-spotify-kind='), 8)
+        picks = response.data.split(b'aria-label="Quick picks"', 1)[1].split(b'aria-label="Playlists"', 1)[0]
+        self.assertEqual(picks.count(b'data-spotify-kind="playlist"'), 7)
+        self.assertNotIn(b'data-spotify-kind="track"', picks)
+        self.assertNotIn(b'data-spotify-kind="album"', picks)
         self.assertIn(b'data-card data-media-id="4cOdK2wGLETKBW3PvgPWqT"', response.data)
         csp = response.headers["Content-Security-Policy"]
         self.assertIn("frame-src https://open.spotify.com", csp)
@@ -100,7 +124,7 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(authorize["redirect_uri"], [origin + "/spotify/callback"])
         self.assertEqual(set(authorize["scope"][0].split()), {
             "user-read-private", "playlist-read-private", "playlist-read-collaborative", "user-read-recently-played",
-            "user-library-read", "user-library-modify",
+            "user-library-read", "user-library-modify", "user-follow-read",
         })
         self.assertEqual(authorize["show_dialog"], ["true"])
         self.assertEqual(authorize["code_challenge_method"], ["S256"])
@@ -139,7 +163,8 @@ class MyFlixTest(unittest.TestCase):
         self.assertNotIn("private-refresh", str(claim.headers))
         with connect(self.database) as db:
             db.execute("UPDATE spotify_grants SET token_expires=0")
-        recently_played = {"items": [{"added_at": "2026-03-10T00:00:00Z", "track": {
+        recently_played = {"items": [{"added_at": "2026-03-10T00:00:00Z",
+                                     "context": {"uri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"}, "track": {
             "id": "0VjIjW4GlUZAMYd2vXMi3b", "name": "Recently listened song",
             "duration_ms": 203000,
             "album": {"id": "4yP0hdKOZPNshxUOjY0cZj", "name": "Recently played album",
@@ -152,10 +177,13 @@ class MyFlixTest(unittest.TestCase):
             {"id": "37i9dQZF1E000000000001", "name": "Discover Weekly", "owner": {"id": "another-user"}},
             {"id": "37i9dQZF1E000000000002", "name": "Discover Weekly", "owner": {"id": "spotify"},
              "images": [{"url": "https://i.scdn.co/image/weekly-cover"}]},
+            {"id": "37i9dQZF1E000000000003", "name": "Daily Mix 1", "owner": {"id": "spotify"}},
+            {"id": "37i9dQZF1E000000000004", "name": "Example Radio", "owner": {"id": "spotify"}},
             None,
         ]}
+        followed = {"artists": {"items": [{"id": "2VLfBEZfL67RklNmIv4kKu", "name": "A followed artist"}]}}
         with patch("myflix.spotify._spotify_json", side_effect=[
-                {"access_token": "renewed-token", "expires_in": 3600}, recently_played, playlists]) as upstream:
+                {"access_token": "renewed-token", "expires_in": 3600}, recently_played, playlists, followed]) as upstream:
             home = tv.get("/spotify")
             self.assertIn(b'aria-label="Spotify account for Example listener"', home.data)
             self.assertIn(b'data-rail aria-label="Recently played"', home.data)
@@ -167,15 +195,27 @@ class MyFlixTest(unittest.TestCase):
                               home.data.index(b'data-rail aria-label="Recently played"')]
             self.assertLess(picks.index(b'data-media-id="liked"'), picks.index(b'data-media-id="37i9dQZF1E000000000002"'))
             self.assertNotIn(b'data-media-id="37i9dQZF1E000000000001"', picks)
-            self.assertIn(b"Recently played album", picks)
+            self.assertNotIn(b"Recently played album", picks)
+            self.assertNotIn(b"Recently listened song", picks)
             self.assertIn(b"Recently played artist", picks)
             self.assertIn(b'href="/spotify?artist=1Xyo4u8uXC1ZmMpatF05PJ"', picks)
             self.assertIn(b"collection=liked", picks)
+            for heading, names in (
+                (b"Recently played", (b"A personal playlist", b"Recently played artist")),
+                (b"Made for you", (b"Discover Weekly",)),
+                (b"Your favourite mixes", (b"Daily Mix 1",)),
+                (b"Suggested stations", (b"Example Radio",)),
+                (b"Following artists", (b"A followed artist",)),
+            ):
+                cards = home.data.split(b'data-rail aria-label="' + heading + b'"', 1)[1].split(b"</section>", 1)[0]
+                for name in names:
+                    self.assertIn(name, cards)
+                self.assertNotIn(b"Recently listened song", cards)
             self.assertIn(b'https://mosaic.scdn.co/image/private-cover', home.data)
             self.assertNotIn(b"renewed-token", home.data)
             self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
             self.assertNotIn(b"A personal playlist", phone.get("/spotify").data)
-        self.assertEqual(upstream.call_count, 3)
+        self.assertEqual(upstream.call_count, 4)
         self.assertEqual(upstream.call_args_list[0].kwargs["form"]["refresh_token"], "private-refresh")
         self.assertEqual(upstream.call_args_list[1].kwargs["token"], "renewed-token")
 
@@ -476,7 +516,7 @@ class MyFlixTest(unittest.TestCase):
             home = tv.get("/spotify").data
             self.assertIn(b"Connect library", home)
             self.assertIn(b'data-media-id="liked"', home)
-            self.assertIn(b'data-media-id="discover-weekly"', home)
+            self.assertNotIn(b'data-media-id="discover-weekly"', home)
             self.assertIn(b'id="spotify-pair-qr"', tv.get("/spotify/account?reconnect=1").data)
             upstream.assert_not_called()
 

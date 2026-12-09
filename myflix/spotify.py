@@ -24,7 +24,7 @@ class SpotifyAuthError(Exception):
 
 
 SPOTIFY_SCOPES = ("user-read-private", "playlist-read-private", "playlist-read-collaborative",
-                  "user-read-recently-played", "user-library-read", "user-library-modify")
+                  "user-read-recently-played", "user-library-read", "user-library-modify", "user-follow-read")
 SPOTIFY_PLAYBACK_SCOPES = ("streaming", "user-read-email", "user-modify-playback-state")
 SPOTIFY_SESSION_LIFETIME = 30 * 24 * 60 * 60
 TRACK_PAGE_SIZE = 25
@@ -457,7 +457,7 @@ def _artist_releases(token, identity, offset, limit):
     albums = releases.get("items")
     if not isinstance(albums, list):
         raise SpotifyAuthError()
-    return _personal_cards(albums, "album"), bool(albums and releases.get("next"))
+    return _personal_cards(albums), bool(albums and releases.get("next"))
 
 
 def _artist_page(token, identity, offset):
@@ -521,53 +521,132 @@ def _release_page(token, identity, *, artist=None):
              if isinstance(track, dict) and (artist is None or artist in _artist_ids(track))]
     return title, _artwork_url(album.get("images")), _track_rows(items, 0)
 
+@dataclass(frozen=True)
+class SpotifyShelf:
+    title: str
+    cards: tuple
+    notice: str = ""
+    reconnect: bool = False
+
+
+def _home_items(token, path, key=None):
+    try:
+        page = _spotify_json("api.spotify.com", path, token=token)
+        if key:
+            page = page.get(key)
+        items = page.get("items") if isinstance(page, dict) else None
+        if isinstance(items, list):
+            return items, None
+    except SpotifyAuthError as error:
+        if error.status == 401:
+            raise
+        logging.getLogger(__name__).info("Spotify home request %s returned %s", path.split("?", 1)[0], error.status)
+        return (), error
+    return (), SpotifyAuthError()
+
+
+def _playlist_context(item):
+    context = item.get("context")
+    uri = context.get("uri") if isinstance(context, dict) else None
+    match = re.fullmatch(r"spotify:playlist:([a-zA-Z0-9]{22})", uri or "") if isinstance(uri, str) else None
+    return match[1] if match else None
+
+
+def _spotify_playlist(item):
+    owner = item.get("owner") if isinstance(item, dict) else None
+    return isinstance(owner, dict) and owner.get("id") == "spotify"
+
+
 def _personal_shelves(token):
-    shelves = []
-    albums, artists, playlists, recent = (), (), (), ()
-    discover = None
-    unavailable = False
-    for heading, kind, path in (
-        ("Recently played", "track", "/v1/me/player/recently-played?limit=20"),
-        ("Your playlists", "playlist", "/v1/me/playlists?limit=50"),
-    ):
-        try:
-            result = _spotify_json("api.spotify.com", path, token=token)
-        except SpotifyAuthError as error:
-            if error.status == 401:
-                raise
-            logging.getLogger(__name__).warning("Spotify could not load %s (HTTP status: %s)", heading, error.status)
-            unavailable = True
-            continue
-        items = result.get("items")
-        if not isinstance(items, list):
-            unavailable = True
-            continue
-        cards = _personal_cards(items, kind)
-        if cards:
-            shelves.append((heading, kind, cards))
-        if kind == "track":
-            recent = cards
-            albums, artists = _recent_albums_and_artists(items)
-        else:
-            playlists, discover = cards, _discover_weekly_card(items)
-    mixes = (
-        tuple(("album", *item) for item in albums),
-        tuple(("artist", *item) for item in artists),
-        tuple(("playlist", *item) for item in playlists if item[0].casefold() != "discover weekly"),
-        tuple(("track", *item) for item in recent),
+    history, recent_error = _home_items(token, "/v1/me/player/recently-played?limit=20")
+    library, playlist_error = _home_items(token, "/v1/me/playlists?limit=50")
+    followed, follow_error = _home_items(token, "/v1/me/following?type=artist&limit=50", "artists")
+    playlists = {item["id"]: item for item in library
+                 if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    playlist_cards = {card[1]: ("playlist", *card) for card in _personal_cards(library)}
+    followed_cards = {card[1]: ("artist", *card) for card in _personal_cards(followed)}
+    recent, extra_playlists = _recent_cards(token, history, playlist_cards, followed_cards)
+    playlists.update(extra_playlists)
+
+    discover = _discover_weekly_card(playlists.values())
+    made_for_you, mixes, stations = [], [], []
+    for title, identity, artwork in _personal_cards(
+            (item for item in playlists.values() if _spotify_playlist(item))):
+        card = ("playlist", title, identity, artwork)
+        name = title.casefold()
+        description = _name(playlists[identity].get("description")).casefold()
+        if re.search(r"\b(radio|station)\b", name):
+            stations.append(card)
+        elif re.search(r"\bmix(?:es)?\b", name) and (
+                "made for" in description or re.search(r"\bmix(?:es)?(?: [1-6])?$", name)):
+            mixes.append(card)
+        elif name in ("discover weekly", "release radar", "on repeat", "repeat rewind", "daylist", "time capsule") or (
+                "made for you" in description or "made just for you" in description):
+            made_for_you.append(card)
+
+    recent_artists = tuple(card for card in recent if card[0] == "artist")
+    if not stations and recent_artists:
+        artist = recent_artists[0][1]
+        query = urlencode({"q": artist + " Radio", "type": "playlist", "limit": 5})
+        results, _ = _home_items(token, "/v1/search?" + query, "playlists")
+        stations = [("playlist", *card) for card in _personal_cards(
+            (item for item in results if _spotify_playlist(item)))
+                    if artist.casefold() in card[0].casefold() and re.search(r"\bradio\b", card[0], re.I)]
+    quick_playlists = tuple(card for card in recent if card[0] == "playlist") + tuple(playlist_cards.values())
+    picks = tuple(card for group in zip_longest(recent_artists, quick_playlists) for card in group if card)
+    follow_permission = follow_error is not None and follow_error.status == 403
+    shelves = (
+        SpotifyShelf("Recently played", recent, "Play a playlist or artist in Spotify to see it here."),
+        SpotifyShelf("Made for you", tuple(made_for_you or mixes),
+                     "Save a Spotify recommendation like Discover Weekly or Release Radar to see it here."),
+        SpotifyShelf("Your favourite mixes", tuple(mixes), "Save a Spotify Mix to see it here."),
+        SpotifyShelf("Suggested stations", tuple(stations), "Open or save a Spotify Radio playlist to see it here."),
+        SpotifyShelf("Following artists", tuple(followed_cards.values()),
+                     "Reconnect to share the artists you follow." if follow_permission else
+                     "Spotify couldn’t load followed artists." if follow_error else "Follow artists in Spotify to see them here.",
+                     follow_permission),
+        SpotifyShelf("Your playlists", tuple(playlist_cards.values())),
     )
-    suggestions = tuple(item for group in zip_longest(*mixes) for item in group if item)
-    return tuple(shelves), discover, suggestions, unavailable
+    return shelves, discover, picks, bool(recent_error or playlist_error)
 
 
-def _recent_albums_and_artists(items):
-    tracks = [item["track"] for item in items if isinstance(item, dict) and isinstance(item.get("track"), dict)]
-    albums = _personal_cards((track.get("album") for track in tracks), "album")
-    artists = []
-    for track in tracks:
-        if isinstance(track.get("artists"), list):
-            artists.extend(track["artists"])
-    return albums, _personal_cards(artists, "artist")
+def _recent_cards(token, history, playlist_cards, followed_cards):
+    recent = {}
+    recent_playlists = set()
+    extra_playlists = {}
+    lookups = 0
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        identity = _playlist_context(item)
+        if identity and identity not in recent_playlists:
+            recent_playlists.add(identity)
+            card = playlist_cards.get(identity)
+            if not card:
+                public = public_playlist_header(identity)
+                if public[1]:
+                    card = ("playlist", public[0], identity, public[1])
+                elif lookups < 2:
+                    lookups += 1
+                    try:
+                        fields = urlencode({"fields": "id,name,description,owner(id),images(url)"})
+                        playlist = _spotify_json("api.spotify.com", f"/v1/playlists/{identity}?{fields}", token=token)
+                    except SpotifyAuthError as error:
+                        if error.status == 401:
+                            raise
+                    else:
+                        cards = _personal_cards([playlist])
+                        if cards and cards[0][1] == identity:
+                            extra_playlists[identity] = playlist
+                            card = ("playlist", *cards[0])
+            if card:
+                recent.setdefault(("playlist", identity), card)
+        track = item.get("track")
+        artists = track.get("artists") if isinstance(track, dict) else None
+        if isinstance(artists, list):
+            for artist in _personal_cards(artists):
+                recent.setdefault(("artist", artist[1]), followed_cards.get(artist[1], ("artist", *artist)))
+    return tuple(recent.values()), extra_playlists
 
 
 def _discover_weekly_card(items):
@@ -576,7 +655,7 @@ def _discover_weekly_card(items):
             continue
         owner = item.get("owner")
         if isinstance(owner, dict) and owner.get("id") == "spotify":
-            cards = _personal_cards([item], "playlist")
+            cards = _personal_cards([item])
             if cards:
                 return cards[0]
     return None
@@ -596,13 +675,10 @@ def _find_discover_weekly(token):
     return None
 
 
-def _personal_cards(items, kind):
+def _personal_cards(items):
     cards = []
     seen = set()
-    for wrapper in items:
-        if not isinstance(wrapper, dict):
-            continue
-        item = wrapper.get("track") if kind == "track" else wrapper
+    for item in items:
         if not isinstance(item, dict):
             continue
         identity = item.get("id")
@@ -611,9 +687,7 @@ def _personal_cards(items, kind):
                 or identity in seen or not isinstance(name, str) or not name.strip()):
             continue
         seen.add(identity)
-        source = item.get("album") if kind == "track" else item
-        images = source.get("images") if isinstance(source, dict) else None
-        cards.append((name.strip()[:150], identity, _artwork_url(images)))
+        cards.append((name.strip()[:150], identity, _artwork_url(item.get("images"))))
     return tuple(cards)
 
 
@@ -668,11 +742,11 @@ BROWSE_SHELVES = tuple(
 )
 
 QUICK_PICKS = tuple(
-    (kind, *items[index])
-    for index in range(3)
+    (kind, *item)
     for _, kind, items in BROWSE_SHELVES
-    if index < len(items)
-)[:8]
+    if kind == "playlist"
+    for item in items
+)
 
 
 def public_playlist_header(identity):
@@ -688,11 +762,12 @@ def home_quick_picks(signed_in, discover=None, suggestions=()):
     picks = {}
     if signed_in:
         liked = ("collection", "Liked Songs", "liked", "")
-        weekly = ("playlist", *discover) if discover else ("collection", "Discover Weekly", "discover-weekly", "")
         picks[liked[2]] = liked
-        picks[weekly[2]] = weekly
+        if discover:
+            picks[discover[1]] = ("playlist", *discover)
     for pick in suggestions:
-        picks.setdefault(pick[2], pick)
+        if pick[0] == "artist" or (pick[0] == "playlist" and pick[1].casefold() != "discover weekly"):
+            picks.setdefault(pick[2], pick)
     for pick in QUICK_PICKS:
         picks.setdefault(pick[2], pick)
     return tuple(picks.values())[:8]

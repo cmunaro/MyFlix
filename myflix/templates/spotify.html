@@ -103,14 +103,23 @@
     </section>
   </div>
   {% endif %}
-  {% for heading, kind, items in shelves %}
+  {% for shelf in shelves if shelf.cards or shelf.notice %}
   <section class="tv-shelf" data-shelf>
-    <h2>{{ heading }}</h2>
-    <div class="rail" data-rail aria-label="{{ heading }}">
-      {% for title, identity, artwork in items %}
+    <h2>{{ shelf.title }}</h2>
+    {% if shelf.cards %}
+    <div class="rail" data-rail aria-label="{{ shelf.title }}">
+      {% for kind, title, identity, artwork in shelf.cards %}
       {{ card(kind, title, identity, artwork) }}
       {% endfor %}
     </div>
+    {% else %}
+    <p class="spotify-list-notice">{{ shelf.notice }}</p>
+    {% if shelf.reconnect %}
+    <div data-focus-row>
+      <a class="button secondary" href="{{ url_for('spotify_account', reconnect=1) }}">Reconnect Spotify</a>
+    </div>
+    {% endif %}
+    {% endif %}
   </section>
   {% endfor %}
   {% endif %}

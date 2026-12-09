@@ -30,7 +30,7 @@ from .metadata import MetadataCache
 from .notifications import clear_notices, download_notices, mark_seen
 from .spotify import (
     BROWSE_SHELVES, RELEASE_PAGE_SIZE, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE, SpotifyAccounts, SpotifyAuthError,
-    SpotifyOAuth, home_quick_picks, public_playlist_header,
+    SpotifyOAuth, SpotifyShelf, home_quick_picks, public_playlist_header,
 )
 from .spotify_relay import RelayBusy, SpotifyRelay
 from .vibravid import VibraVid, VibraVidError
@@ -728,18 +728,25 @@ def create_app(config=None):
                         browse_notice = "Spotify returned no songs or releases on this page."
                 except SpotifyAuthError:
                     browse_notice = "Spotify couldn’t load this release." if release else "Spotify couldn’t load this artist’s catalog."
-        elif grant and category != "album":
+        elif grant and category in (None, "playlist"):
             try:
                 personal_shelves, discover, suggestions, unavailable = spotify_pairs.home(grant)
                 if unavailable:
                     browse_notice = "Some Spotify activity is temporarily unavailable."
-                elif not personal_shelves:
-                    browse_notice = "Spotify hasn’t returned any playlists or recent listening yet."
             except SpotifyAuthError as auth_error:
                 reconnect = auth_error.status in (400, 401, 403)
                 if not reconnect:
                     browse_notice = "Spotify activity is temporarily unavailable."
-        shelves = [shelf for shelf in personal_shelves + BROWSE_SHELVES if not category or shelf[1] == category]
+        shelves = []
+        for shelf in personal_shelves:
+            if not category:
+                shelves.append(shelf)
+            else:
+                cards = tuple(card for card in shelf.cards if card[0] == category)
+                if cards:
+                    shelves.append(SpotifyShelf(shelf.title, cards))
+        shelves.extend(SpotifyShelf(heading, tuple((kind, *item) for item in items))
+                       for heading, kind, items in BROWSE_SHELVES if not category or kind == category)
         quick_picks = home_quick_picks(bool(name), discover, suggestions)
         featured = next((pick for pick in quick_picks if pick[3]), quick_picks[0])
         return render_template(
