@@ -15,7 +15,7 @@ from flask import Response, abort, jsonify, redirect, render_template, request, 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from .spotify import (
-    BROWSE_SHELVES, PODCAST_PAGE_SIZE, RELEASE_PAGE_SIZE, SEARCH_TYPES, SPOTIFY_SESSION_LIFETIME, TRACK_PAGE_SIZE,
+    BROWSE_SHELVES, PODCAST_PAGE_SIZE, RELEASE_PAGE_SIZE, SEARCH_TYPES, TRACK_PAGE_SIZE,
     SpotifyAccounts, SpotifyAuthError,
     SpotifyOAuth, SpotifyShelf, home_quick_picks, public_playlist_header,
 )
@@ -41,28 +41,8 @@ def register_spotify_routes(app):
         else:
             app.logger.warning("Spotify Pi relay needs Chromium, PulseAudio, LAME, certutil and the LAN CA")
     spotify_qrencode = shutil.which("qrencode")
-    if spotify_oauth:
-        spotify_scope = spotify_oauth.client_id + "/" + spotify_oauth.origin
-        spotify_profile_signer = URLSafeTimedSerializer(app.secret_key, salt="spotify-tv/" + spotify_scope)
-
-    def spotify_profile_cookie():
-        return "myflix_spotify_profile_https" if request.is_secure else "myflix_spotify_profile"
-
     def spotify_identity():
-        cookie = request.cookies.get(spotify_profile_cookie())
-        if spotify_oauth and cookie:
-            try:
-                profile = spotify_profile_signer.loads(cookie, max_age=SPOTIFY_SESSION_LIFETIME)
-                if isinstance(profile, str):
-                    return profile, None
-                if isinstance(profile, dict) and isinstance(profile.get("grant"), str):
-                    grant = profile["grant"]
-                    name = spotify_pairs.profile_name(grant)
-                    if name:
-                        return name, grant
-            except BadSignature:
-                pass
-        return None, None
+        return spotify_pairs.identity() if spotify_oauth else (None, None)
 
     def spotify_playback_origin():
         return bool(spotify_oauth and request.is_secure and request.host_url.rstrip("/") == spotify_oauth.origin)
@@ -93,7 +73,7 @@ def register_spotify_routes(app):
             owner = relay_ticket_signer.loads(ticket, max_age=4 * 60 * 60)
         except BadSignature:
             abort(403)
-        if not isinstance(owner, dict) or owner.get("browser") != relay_browser():
+        if not isinstance(owner, dict) or owner.get("browser") != relay_browser() or owner.get("grant") != grant:
             abort(403)
         return grant
 
@@ -193,9 +173,8 @@ def register_spotify_routes(app):
     def spotify_playback_token():
         if not spotify_playback_origin():
             abort(403)
-        _, grant = spotify_identity()
-        if not grant and relay and request.headers.get("X-Spotify-Receiver"):
-            grant = relay.receiver_grant(relay_secret())
+        grant = (relay.receiver_grant(relay_secret()) if relay and request.headers.get("X-Spotify-Receiver")
+                 else spotify_identity()[1])
         if not grant:
             abort(401)
         try:
@@ -207,9 +186,8 @@ def register_spotify_routes(app):
     def spotify_playback_diagnostics():
         if not spotify_playback_origin():
             abort(403)
-        _, grant = spotify_identity()
-        if not grant and relay and request.headers.get("X-Spotify-Receiver"):
-            grant = relay.receiver_grant(relay_secret())
+        grant = (relay.receiver_grant(relay_secret()) if relay and request.headers.get("X-Spotify-Receiver")
+                 else spotify_identity()[1])
         if not grant or not spotify_pairs.full_playback(grant):
             abort(403)
         if not request.content_length or request.content_length > 16384:
@@ -249,11 +227,13 @@ def register_spotify_routes(app):
             notice = "Install qrencode on the MyFlix server to enable TV sign-in."
         elif not grant or reconnect:
             full_playback = spotify_playback_origin()
+            if grant and not full_playback and spotify_pairs.full_playback(grant):
+                return redirect(spotify_oauth.origin + url_for("spotify_account", reconnect=1))
             if grant and session.get("spotify_pair") == grant:
                 clear_spotify_pair()
             if name:
-                notice = ("Scan again to enable Spotify Premium playback on this browser." if full_playback else
-                          "Scan again to share your Spotify playlists, Liked Songs, and recent listening with this TV.")
+                notice = ("Scan again to enable Spotify Premium playback in MyFlix." if full_playback else
+                          "Scan again to share your Spotify playlists, Liked Songs, and recent listening with MyFlix.")
             browser = session.setdefault("spotify_pair", secrets.token_urlsafe(32))
             pair = spotify_pairs.for_browser(browser)
             if pair and bool(pair["full_playback"]) != full_playback:
@@ -302,18 +282,16 @@ def register_spotify_routes(app):
         pair = spotify_pairs.for_browser(browser)
         if pair and pair["full_playback"] and not spotify_playback_origin():
             abort(403)
-        status = pair["status"] if pair else "expired"
-        if status == "ready" and not spotify_pairs.claim(browser):
-            status = "expired"
-        response = jsonify(status=status)
+        if not pair:
+            return jsonify(status="ready" if browser and browser == spotify_identity()[1] else "expired")
+        status = pair["status"]
         if status == "ready":
-            _, previous_grant = spotify_identity()
-            if previous_grant and previous_grant != browser:
-                spotify_pairs.disconnect(previous_grant)
-            response.set_cookie(spotify_profile_cookie(), spotify_profile_signer.dumps({"grant": browser}),
-                                max_age=SPOTIFY_SESSION_LIFETIME, secure=request.is_secure,
-                                httponly=True, samesite="Strict", path="/spotify")
-        return response
+            claimed, previous_grant = spotify_pairs.claim(browser)
+            if relay and previous_grant:
+                relay.stop(previous_grant)
+            if not claimed:
+                status = "expired"
+        return jsonify(status=status)
 
     def clear_spotify_pair():
         browser = session.pop("spotify_pair", None)
@@ -352,16 +330,11 @@ def register_spotify_routes(app):
 
     @app.post("/spotify/sign-out")
     def spotify_sign_out():
-        _, grant = spotify_identity()
-        if grant:
-            if relay:
-                relay.stop(grant)
-            spotify_pairs.disconnect(grant)
-        clear_spotify_pair()
-        response = redirect(url_for("spotify"), code=303)
-        response.delete_cookie(spotify_profile_cookie(), secure=request.is_secure, httponly=True,
-                               samesite="Strict", path="/spotify")
-        return response
+        grant = spotify_pairs.disconnect()
+        if relay and grant:
+            relay.stop(grant)
+        session.pop("spotify_pair", None)
+        return redirect(url_for("spotify"), code=303)
 
     @app.get("/spotify/artist/<artist>/songs")
     def spotify_artist_songs(artist):
@@ -459,7 +432,7 @@ def register_spotify_routes(app):
                 notice = "Spotify couldn’t load the episode list. You can still use the embedded player."
         episode_anchor = "spotify-episode-" + episode if episode else ""
         return render_template("spotify_podcast.html", identity=identity, search_query=search_query,
-                               search_kind=search_kind, spotify_profile=name, spotify_reconnect=bool(name and not grant),
+                               search_kind=search_kind, spotify_profile=name,
                                title=title, artwork=artwork, episodes=episodes, episode=episode, notice=notice,
                                offset=offset, more=more, total=total, page_size=PODCAST_PAGE_SIZE,
                                podcast_playback=True, player_start_card=episode_anchor,
@@ -513,12 +486,13 @@ def register_spotify_routes(app):
                 error = "Enter a Spotify link to a song, album, artist, or playlist."
         name, grant = spotify_identity()
         full_playback = spotify_playback_origin() and grant and spotify_pairs.full_playback(grant)
-        relay_ticket = (relay_ticket_signer.dumps({"browser": relay_browser(), "nonce": secrets.token_urlsafe(18)})
+        relay_ticket = (relay_ticket_signer.dumps({"browser": relay_browser(), "grant": grant,
+                                                  "nonce": secrets.token_urlsafe(18)})
                         if full_playback and tv_uses_relay() else "")
         personal_shelves = ()
         discover, suggestions = None, ()
         browse_notice = ""
-        reconnect = bool(name and not grant)
+        reconnect = False
         tracks, more_tracks, collection_consent = (), False, False
         list_title, list_artwork = "", ""
         releases, more_releases = (), False

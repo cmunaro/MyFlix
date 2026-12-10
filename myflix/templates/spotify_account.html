@@ -20,7 +20,7 @@
       <img class="spotify-pair-qr" id="spotify-pair-qr" src="{{ url_for('spotify_pair_qr') }}" alt="Spotify sign-in QR code">
       {% endif %}
       <p id="spotify-pair-status" role="status">
-        {% if pair_status == 'waiting' %}Scan with your phone’s camera to sign in on Spotify.
+        {% if pair_status == 'waiting' %}Scan with your phone’s camera to connect Spotify for all MyFlix devices.
         {% elif pair_status == 'cancelled' %}Sign-in was cancelled on your phone.
         {% elif pair_status == 'failed' %}Spotify couldn’t finish signing in. Get a new code to try again.
         {% elif pair_status == 'expired' %}This code has expired. Get a new code to try again.
@@ -33,7 +33,7 @@
       {% if spotify_profile %}
       <form method="post" action="{{ url_for('spotify_sign_out') }}">
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        <button>Sign out</button>
+        <button>Sign out everywhere</button>
       </form>
       {% endif %}
       {% if pair_status %}

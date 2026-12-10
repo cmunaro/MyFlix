@@ -150,6 +150,17 @@ def initialize(path):
         for table in ("spotify_pairings", "spotify_grants"):
             if not any(row["name"] == "full_playback" for row in db.execute(f"PRAGMA table_info({table})")):
                 db.execute(f"ALTER TABLE {table} ADD COLUMN full_playback INTEGER NOT NULL DEFAULT 0")
+        if not any(row["name"] == "active" for row in db.execute("PRAGMA table_info(spotify_grants)")):
+            db.execute("ALTER TABLE spotify_grants ADD COLUMN active INTEGER NOT NULL DEFAULT 0")
+            # A legacy grant is confirmed only if its expiry was extended by the browser's claim.
+            db.execute("""UPDATE spotify_grants SET active=1 WHERE browser=(
+                SELECT g.browser FROM spotify_grants g LEFT JOIN spotify_pairings p ON p.browser=g.browser
+                WHERE g.expires>unixepoch() AND g.expires>COALESCE(p.expires, unixepoch()+600)
+                ORDER BY g.full_playback DESC,
+                         (g.browser=(SELECT value FROM settings WHERE key='spotify_relay_grant')) DESC,
+                         g.expires DESC, g.browser
+                LIMIT 1)""")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS spotify_one_active_grant ON spotify_grants(active) WHERE active=1")
         if any(row["name"] == "media_id" for row in db.execute("PRAGMA table_info(credits)")):
             # Credits belong to file bytes, including completed files that the
             # catalog has not scanned yet. Retain derived results on upgrade.

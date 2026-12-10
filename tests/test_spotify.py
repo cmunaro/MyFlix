@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import tempfile
+import time
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
@@ -142,7 +143,7 @@ class SpotifyTest(unittest.TestCase):
                 self.assertIn(b"registered HTTPS callback your phone can reach", response.data)
                 self.assertEqual(client.get("/spotify/pair/qr").status_code, 404)
 
-    def test_spotify_qr_pairs_the_tv_with_a_separate_phone_session(self):
+    def test_spotify_qr_signs_in_all_devices_after_the_requesting_browser_claims(self):
         origin = "https://192.168.1.38:8443"
         with patch("myflix.spotify_routes.shutil.which", return_value="/usr/bin/qrencode"):
             app = create_app({
@@ -199,8 +200,11 @@ class SpotifyTest(unittest.TestCase):
         with phone.session_transaction() as browser:
             phone_csrf = {"X-CSRF-Token": browser["csrf"]}
         self.assertEqual(phone.post("/spotify/pair/status", headers=phone_csrf).json["status"], "expired")
+        self.assertNotIn(b"Example listener", phone.get("/spotify/account", base_url=origin).data)
         claim = tv.post("/spotify/pair/status", headers=csrf)
         self.assertEqual(claim.json["status"], "ready")
+        self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "ready")
+        self.assertIn(b"Example listener", phone.get("/spotify/account", base_url=origin).data)
         self.assertNotIn("private-token", str(claim.headers))
         self.assertNotIn("private-refresh", str(claim.headers))
         with connect(self.database) as db:
@@ -265,7 +269,7 @@ class SpotifyTest(unittest.TestCase):
             self.assertIn(b'https://mosaic.scdn.co/image/private-cover', home.data)
             self.assertNotIn(b"renewed-token", home.data)
             self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
-            self.assertNotIn(b"A personal playlist", phone.get("/spotify").data)
+            self.assertIn(b"A personal playlist", phone.get("/spotify").data)
             with patch("myflix.spotify._spotify_json", side_effect=[
                     {"items": []}, {"items": []}, {"artists": {"items": []}}]):
                 empty_home = _personal_shelves("test-token")
@@ -288,7 +292,7 @@ class SpotifyTest(unittest.TestCase):
             self.assertIn(b'data-spotify-embed="https://open.spotify.com/embed/playlist/' + b"M" * 22, imported)
             self.assertNotIn(b"Excluded song", imported)
             self.assertNotIn(b"Recently played artist", imported)
-            self.assertNotIn(b"Captured mix", phone.get("/spotify").data)
+            self.assertIn(b"Captured mix", phone.get("/spotify").data)
             snapshot_path.unlink()
         self.assertEqual(upstream.call_count, 4)
         self.assertEqual(upstream.call_args_list[0].kwargs["form"]["refresh_token"], "private-refresh")
@@ -375,7 +379,6 @@ class SpotifyTest(unittest.TestCase):
         self.assertIn(b'id="spotify-episode-' + episode.encode() + b'"', last_page.data)
         self.assertIn(b'data-spotify-embed="' + embed + b'"', last_page.data)
         self.assertNotIn(b'data-next-spotify-page', last_page.data)
-        self.assertEqual(phone.get(podcast + "/episodes").status_code, 401)
         self.assertEqual(upstream.call_args.args[1], "/v1/shows/1FaCiqGahURjjO42JOMiyd/episodes?limit=25&offset=1100")
         player = tv.get(podcast, query_string={"q": "Stories", "kind": "show", "offset": 1100, "episode": episode})
         self.assertIn(b'data-start-embed="' + embed + b'"', player.data)
@@ -491,7 +494,6 @@ class SpotifyTest(unittest.TestCase):
         self.assertIn(b">Another artist song<", page.data)
         self.assertNotIn(b"Other artist", page.data)
         self.assertIn("limit=1&offset=0", upstream.call_args_list[0].args[1])
-        self.assertEqual(phone.get(song_feed).status_code, 401)
         player = tv.get("/spotify", query_string={
             "artist": ben_harper, "song_offset": 1, "link": "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
         })
@@ -501,9 +503,18 @@ class SpotifyTest(unittest.TestCase):
         )
         player = tv.get("/spotify", query_string={"artist": ben_harper, "play": 1, "link": artist_link})
         self.assertIn(f'data-start-embed="https://open.spotify.com/embed/artist/{ben_harper}?'.encode(), player.data)
-        self.assertEqual(tv.post("/spotify/sign-out", headers=csrf).status_code, 303)
+        pending = phone.get("/spotify/account?reconnect=1")
+        self.assertIn(b'id="spotify-pair-qr"', pending.data)
+        with connect(self.database) as db:
+            pending_state = db.execute("SELECT state FROM spotify_pairings").fetchone()["state"]
+        self.assertEqual(phone.post("/spotify/sign-out", headers=phone_csrf).status_code, 303)
         self.assertNotIn(b"Example listener", tv.get("/spotify").data)
+        self.assertNotIn(b"Example listener", phone.get("/spotify/account", base_url=origin).data)
+        self.assertEqual(phone.get(song_feed).status_code, 401)
+        self.assertEqual(phone.get(podcast + "/episodes").status_code, 401)
         self.assertEqual(tv.post("/spotify/pair/status", headers=csrf).json["status"], "expired")
+        self.assertEqual(phone.get("/spotify/callback", base_url=origin,
+                                   query_string={"state": pending_state, "code": "late"}).status_code, 400)
         with connect(self.database) as db:
             self.assertIsNone(db.execute("SELECT browser FROM spotify_grants").fetchone())
 
@@ -548,8 +559,7 @@ class SpotifyTest(unittest.TestCase):
                                        query_string={"code": "my-code", "state": authorize["state"][0]}).status_code, 200)
         claim = tv.post("/spotify/pair/status", base_url=origin, headers=csrf)
         self.assertEqual(claim.json["status"], "ready")
-        self.assertIn("myflix_spotify_profile_https=", claim.headers["Set-Cookie"])
-        self.assertIn("Secure", claim.headers["Set-Cookie"])
+        self.assertNotIn("myflix_spotify_profile", str(claim.headers))
         token = tv.post("/spotify/player/token", base_url=origin, headers=csrf)
         self.assertEqual(token.json, {"access_token": "sdk-token"})
         self.assertEqual(token.headers["Cache-Control"], "no-store")
@@ -573,12 +583,11 @@ class SpotifyTest(unittest.TestCase):
         self.assertIn('"stack": "Error\\n    at player"', logs.output[0])
         self.assertIn('"cause": {"code": 17}', logs.output[0])
         favourite = "/spotify/track/0VjIjW4GlUZAMYd2vXMi3b/saved"
-        self.assertEqual(phone.get(favourite, base_url=origin).status_code, 401)
         self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": True}).status_code, 403)
         self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": "yes"}, headers=csrf).status_code, 400)
         self.assertEqual(tv.get("/spotify/track/bad/saved", base_url=origin).status_code, 404)
         with patch("myflix.spotify._spotify_json", side_effect=[[False], None, None]) as upstream:
-            self.assertEqual(tv.get(favourite, base_url=origin).json, {"saved": False})
+            self.assertEqual(phone.get(favourite, base_url=origin).json, {"saved": False})
             self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": True}, headers=csrf).json, {"saved": True})
             self.assertEqual(tv.post(favourite, base_url=origin, json={"saved": False}, headers=csrf).json, {"saved": False})
         path, query = upstream.call_args_list[0].args[1].split("?", 1)
@@ -602,7 +611,7 @@ class SpotifyTest(unittest.TestCase):
         command = {"action": "play", "value": "spotify:track:0VjIjW4GlUZAMYd2vXMi3b", "epoch": 0}
         play = {**command, "audio": True}
         self.assertEqual(tv.post(control, base_url=origin, json=play).status_code, 403)
-        self.assertEqual(phone.get(control, base_url=origin).status_code, 401)
+        self.assertEqual(phone.get(control, base_url=origin).status_code, 403)
         with patch.object(relay, "_run"):
             self.assertEqual(tv.post(control, base_url=origin, headers=csrf, json=play).status_code, 204)
         receiver = app.test_client()
@@ -619,7 +628,8 @@ class SpotifyTest(unittest.TestCase):
         ready.set()
         self.assertEqual(tv.get("/health", base_url=origin).status_code, 200)
         timing = ["10 start-request", "120 start-http-204"]
-        self.assertEqual(receiver.post(diagnostics, base_url=origin, headers=headers,
+        self.assertEqual(receiver.post(diagnostics, base_url=origin,
+                                       headers={**headers, "X-Spotify-Receiver": "x" * 43},
                                        json=timing).status_code, 403)
         headers["X-Spotify-Receiver"] = relay.playback.receiver
         with self.assertLogs("myflix.app", level="INFO") as logs:
@@ -659,6 +669,7 @@ class SpotifyTest(unittest.TestCase):
         self.assertEqual(tv.post("/spotify/sign-out", base_url=origin, headers=csrf).status_code, 303)
         self.assertIsNone(relay.receiver_grant(relay.playback.receiver))
         self.assertIsNone(app.extensions["spotify_relay_grant"]())
+        self.assertEqual(phone.get(favourite, base_url=origin).status_code, 401)
 
     def test_widevine_test_can_run_independently_of_spotify(self):
         origin = "https://192.168.1.38:8443"
@@ -680,7 +691,7 @@ class SpotifyTest(unittest.TestCase):
         self.assertEqual(tv.post("/widevine-test", base_url=origin, headers=csrf,
                                  json="unrecognized result").status_code, 400)
 
-    def test_spotify_profile_only_sign_in_offers_a_new_qr_code(self):
+    def test_spotify_ignores_legacy_profile_only_cookie(self):
         origin = "https://192.168.1.38:8443"
         with patch("myflix.spotify_routes.shutil.which", return_value="/usr/bin/qrencode"):
             app = create_app({
@@ -692,11 +703,34 @@ class SpotifyTest(unittest.TestCase):
         tv.set_cookie("myflix_spotify_profile", legacy.dumps("Example listener"), path="/spotify")
         with patch("myflix.spotify._spotify_json") as upstream:
             home = tv.get("/spotify").data
-            self.assertIn(b"Connect library", home)
-            self.assertIn(b'data-media-id="liked"', home)
+            self.assertIn(b"Sign in", home)
+            self.assertNotIn(b"Example listener", home)
             self.assertNotIn(b'data-media-id="discover-weekly"', home)
             self.assertIn(b'id="spotify-pair-qr"', tv.get("/spotify/account?reconnect=1").data)
             upstream.assert_not_called()
+
+    def test_spotify_upgrade_keeps_a_confirmed_premium_grant_for_the_household(self):
+        now = int(time.time())
+        with connect(self.database) as db:
+            db.execute("DROP INDEX spotify_one_active_grant")
+            db.execute("ALTER TABLE spotify_grants DROP COLUMN active")
+            db.executemany("""INSERT INTO spotify_grants
+                (browser,profile,access_token,refresh_token,token_expires,expires,full_playback)
+                VALUES (?,?,'access','refresh',?,?,?)""", (
+                ("tv", "Premium listener", now + 3600, now + 86000, 1),
+                ("desktop", "Desktop listener", now + 3600, now + 90000, 0),
+                ("pending", "Unconfirmed listener", now + 3600, now + 600, 1),
+            ))
+        config = {"TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": "test-client",
+                  "SPOTIFY_REDIRECT_URI": "https://192.168.1.38:8443/spotify/callback"}
+        client = create_app(config).test_client()
+        account = client.get("/spotify/account")
+        self.assertIn(b"Premium listener", account.data)
+        self.assertNotIn(b"Desktop listener", account.data)
+        with client.session_transaction() as browser:
+            csrf = {"X-CSRF-Token": browser["csrf"]}
+        self.assertEqual(client.post("/spotify/sign-out", headers=csrf).status_code, 303)
+        self.assertNotIn(b"listener", create_app(config).test_client().get("/spotify/account").data)
 
     def test_spotify_podcast_embeds_player_and_returns_to_search(self):
         identity = "P" * 22

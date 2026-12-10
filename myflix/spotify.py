@@ -160,6 +160,16 @@ class SpotifyAccounts:
     def __init__(self, database, oauth):
         self.database = database
         self.oauth = oauth
+        if oauth:
+            scope = f"{oauth.client_id}/{oauth.origin}"
+            with connect(database) as db:
+                db.execute("BEGIN IMMEDIATE")
+                previous = db.execute("SELECT value FROM settings WHERE key='spotify_oauth_scope'").fetchone()
+                if previous and previous["value"] != scope:
+                    self._delete_grants(db)
+                db.execute("""INSERT INTO settings (key, value) VALUES ('spotify_oauth_scope', ?)
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value<>excluded.value""",
+                           (scope,))
         self.token_lock = Lock()
         self.cached_home = lru_cache(maxsize=32)(self._home)
         self.cached_liked = lru_cache(maxsize=32)(self._liked)
@@ -217,35 +227,51 @@ class SpotifyAccounts:
     def claim(self, browser):
         now = int(time.time())
         with connect(self.database) as db:
-            return bool(db.execute(
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute("SELECT browser FROM spotify_grants WHERE active=1").fetchone()
+            if active and active["browser"] == browser:
+                return True, None
+            claimed = db.execute(
                 """UPDATE spotify_grants SET expires=? WHERE browser=? AND expires>?
                    AND EXISTS (SELECT 1 FROM spotify_pairings WHERE browser=? AND status='ready' AND expires>?)""",
                 (now + SPOTIFY_SESSION_LIFETIME, browser, now, browser, now),
-            ).rowcount)
+            ).rowcount
+            if not claimed:
+                return False, None
+            db.execute("DELETE FROM spotify_grants WHERE browser<>?", (browser,))
+            db.execute("UPDATE spotify_grants SET active=1 WHERE browser=?", (browser,))
+            db.execute("DELETE FROM spotify_pairings")
+            db.execute("DELETE FROM settings WHERE key='spotify_relay_grant'")
+        self._clear_caches()
+        return True, active["browser"] if active else None
 
-    def profile_name(self, browser):
+    def identity(self):
         with connect(self.database) as db:
-            profile = db.execute("SELECT profile FROM spotify_grants WHERE browser=? AND expires>?",
-                                 (browser, int(time.time()))).fetchone()
-        return profile["profile"] if profile else None
+            grant = db.execute("SELECT profile,browser FROM spotify_grants WHERE active=1 AND expires>?",
+                               (int(time.time()),)).fetchone()
+        return (grant["profile"], grant["browser"]) if grant else (None, None)
 
     def full_playback(self, browser):
         with connect(self.database) as db:
             return bool(db.execute(
-                "SELECT 1 FROM spotify_grants WHERE browser=? AND full_playback=1 AND expires>?",
+                "SELECT 1 FROM spotify_grants WHERE browser=? AND active=1 AND full_playback=1 AND expires>?",
                 (browser, int(time.time())),
             ).fetchone())
 
     def relay_grant(self):
         with connect(self.database) as db:
             grant = db.execute("""SELECT g.browser FROM settings s JOIN spotify_grants g ON g.browser=s.value
-                WHERE s.key='spotify_relay_grant' AND g.full_playback=1 AND g.expires>?""", (int(time.time()),)).fetchone()
+                WHERE s.key='spotify_relay_grant' AND g.active=1 AND g.full_playback=1 AND g.expires>?""",
+                               (int(time.time()),)).fetchone()
         return grant["browser"] if grant else None
 
     def remember_relay(self, browser):
         with connect(self.database) as db:
-            db.execute("""INSERT INTO settings (key, value) VALUES ('spotify_relay_grant', ?)
-                ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value<>excluded.value""", (browser,))
+            db.execute("""INSERT INTO settings (key, value)
+                SELECT 'spotify_relay_grant', browser FROM spotify_grants
+                WHERE browser=? AND active=1 AND full_playback=1 AND expires>?
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value<>excluded.value""",
+                       (browser, int(time.time())))
 
     def playback_token(self, browser):
         if not self.full_playback(browser):
@@ -255,11 +281,23 @@ class SpotifyAccounts:
     def remove(self, browser):
         with connect(self.database) as db:
             db.execute("DELETE FROM spotify_pairings WHERE browser=?", (browser,))
+            db.execute("DELETE FROM spotify_grants WHERE browser=? AND active=0", (browser,))
 
-    def disconnect(self, browser):
+    def disconnect(self):
         with connect(self.database) as db:
-            db.execute("DELETE FROM spotify_grants WHERE browser=?", (browser,))
-            db.execute("DELETE FROM settings WHERE key='spotify_relay_grant' AND value=?", (browser,))
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute("DELETE FROM spotify_grants WHERE active=1 RETURNING browser").fetchone()
+            self._delete_grants(db)
+        self._clear_caches()
+        return active["browser"] if active else None
+
+    @staticmethod
+    def _delete_grants(db):
+        db.execute("DELETE FROM spotify_grants")
+        db.execute("DELETE FROM spotify_pairings")
+        db.execute("DELETE FROM settings WHERE key='spotify_relay_grant'")
+
+    def _clear_caches(self):
         self.cached_home.cache_clear()
         self.cached_liked.cache_clear()
         self.cached_playlist.cache_clear()
@@ -314,7 +352,7 @@ class SpotifyAccounts:
         # so a concurrent browse request uses the replacement token.
         with self.token_lock:
             with connect(self.database) as db:
-                grant = db.execute("SELECT * FROM spotify_grants WHERE browser=? AND expires>?",
+                grant = db.execute("SELECT * FROM spotify_grants WHERE browser=? AND active=1 AND expires>?",
                                    (browser, int(time.time()))).fetchone()
             if not grant:
                 raise SpotifyAuthError(401)
@@ -324,7 +362,7 @@ class SpotifyAccounts:
             with connect(self.database) as db:
                 updated = db.execute(
                     """UPDATE spotify_grants SET access_token=?,refresh_token=?,token_expires=?
-                       WHERE browser=? AND expires>?""",
+                       WHERE browser=? AND active=1 AND expires>?""",
                     (tokens.access, tokens.refresh, tokens.expires, browser, int(time.time())),
                 ).rowcount
             if not updated:

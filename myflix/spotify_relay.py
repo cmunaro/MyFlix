@@ -125,6 +125,8 @@ class SpotifyRelay:
 
     def control(self, grant, ticket, action, value, epoch, audio_required=False, resume_uri=None):
         with self.lock:
+            if not self.valid_grant(grant):
+                raise RelayBusy()
             position = None
             previous = self.playback
             if action == "resume" and resume_uri and (not previous or previous.ticket is None):

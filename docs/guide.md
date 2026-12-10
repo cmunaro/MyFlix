@@ -331,13 +331,13 @@ Use Up and Down to move through a list and OK to select a row. A song opens the 
 
 Once connected, Quick picks can include **Liked Songs**, playlists, and recently played artists. **Recently played** shows playlist and artist cards. **Made for you**, **Your favourite mixes**, and **Suggested stations** use Spotify-owned playlists returned through your library, recent activity, or playlist search. Discover Weekly and Daily Mix may appear when Spotify includes them in those results.
 
-**Following artists** and **Your playlists** use the connected account. If prompted, reconnect to share followed artists or choose **Allow Liked Songs** and scan the QR code again. The TV session lasts up to 30 days. Signing out removes the saved Spotify credentials.
+**Following artists** and **Your playlists** use the connected account. If prompted, reconnect to share followed artists or choose **Allow Liked Songs** and scan the QR code again. MyFlix shares one Spotify account across all devices connected to that installation. The connection lasts up to 30 days. **Sign out everywhere** removes the saved Spotify credentials and cancels pending QR codes.
 
 To curate Spotify Home manually, place `spotify-home.json` beside the MyFlix database. Use `quick_picks`, `recent`, `made_for_you`, `favourite_mixes`, and `suggested_stations` as keys. Each key takes a list of cards with `title`, `link`, and optional `artwork`. Use standard Spotify links. MyFlix reads the file when signed-in users open Spotify Home.
 
 ### Set up sign-in and playback
 
-Start with the [Spotify sign-in guide](#set-up-spotify-sign-in) for your installation. For full tracks, use Spotify Premium and a browser that supports protected audio. Open `/spotify` on the same HTTPS origin as the registered redirect URI. If you paired from the HTTP address earlier, pair again on HTTPS to approve playback permissions. MyFlix sends the Spotify Web Playback SDK a short-lived access token over HTTPS and keeps the refresh token on the server. [Spotify Web Playback SDK requirements](https://developer.spotify.com/documentation/web-playback-sdk)
+Start with the [Spotify sign-in guide](#set-up-spotify-sign-in) for your installation. For full tracks, use Spotify Premium and a browser that supports protected audio. Open `/spotify` on the same HTTPS origin as the registered redirect URI. If the household account was paired from HTTP, pair again from HTTPS to approve playback permissions for MyFlix. MyFlix sends the Spotify Web Playback SDK a short-lived access token over HTTPS and keeps the refresh token on the server. [Spotify Web Playback SDK requirements](https://developer.spotify.com/documentation/web-playback-sdk)
 
 On the TV, open **Spotify → account name or Sign in → Widevine test** to check whether the browser can play a public encrypted sample. The test uses Shaka’s public demo stream and license server and reports the result in the MyFlix service journal. A pass establishes decryption for that sample.
 
