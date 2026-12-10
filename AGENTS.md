@@ -35,7 +35,13 @@ The optional TV test task pins its own Node version; production needs no Node.
 
 ## Ownership and invariants
 
-- `myflix/app.py` owns HTTP routes, CSRF, and playback metadata.
+- `myflix/app.py` registers HTTP routes and owns shared request protection and video playback metadata.
+- For Spotify, start in `myflix/spotify_routes.py` for HTTP and pairing,
+  `myflix/spotify.py` for Web API reads and shelf selection, or
+  `myflix/spotify_relay.py` for the Pi receiver. `myflix/static/spotify.js` owns
+  the shared player controls. Backend coverage is in `tests/test_spotify.py`.
+  Player and relay fixtures are in `tests/spotify_player.cjs` and
+  `tests/spotify_relay.cjs`.
 - `myflix/db.py` owns SQLite connections and schema initialization.
 - `myflix/catalog.py` owns scans, filename inference, and media path confinement.
 - `myflix/artwork.py` owns provider artwork from VibraVid and the local artwork cache.
