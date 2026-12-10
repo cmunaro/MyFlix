@@ -306,8 +306,6 @@
 .spotify-full-link, #spotify-liked-connect { text-decoration: underline; }
 #spotify-embed { position: absolute; width: 456px; height: 152px; clip: rect(0, 0, 0, 0); border: 0; pointer-events: none; }
 .spotify-pair-qr { display: block; width: 300px; max-width: 100%; height: auto; border-radius: 8px; }
-.spotify-link-form { max-width: 910px; padding-top: 12px; }
-.spotify-link-form label { font-size: 22px; margin-bottom: 10px; }
 .spotify-card { flex-basis: calc(15% - 18px); padding: 6px; border-radius: 8px; }
 .spotify-card:focus { background: #2b3c34; }
 .spotify-release-page { flex: 0 0 auto; align-self: center; }

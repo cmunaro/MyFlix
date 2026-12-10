@@ -88,6 +88,7 @@ class SpotifyTest(unittest.TestCase):
         self.assertIn(b'aria-label="Spotify" aria-current="page"', response.data)
         self.assertIn(b'aria-label="MyFlix home"', response.data)
         self.assertNotIn(b'aria-label="Browse Spotify"', response.data)
+        self.assertNotIn(b"Open a Spotify link", response.data)
         self.assertNotIn(b'id="notification-toggle"', response.data)
         self.assertNotIn(b'aria-label="Search library"', response.data)
         self.assertNotIn(b'aria-label="Manage library"', response.data)

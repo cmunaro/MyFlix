@@ -159,17 +159,7 @@
   {% endfor %}
   {% endif %}
 
-  {% if not collection and not playlist and not artist and not album and not searching %}
-  <form class="tv-search spotify-link-form" method="get" action="{{ url_for('spotify') }}">
-    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
-    <label for="spotify-link">Open a Spotify link</label>
-    <div>
-      <input id="spotify-link" name="link" type="url" required maxlength="500" value="{{ link }}" placeholder="Song, album, artist, or playlist URL" autocomplete="off" data-remote-edit data-after-rails{% if error %} autofocus aria-invalid="true" aria-describedby="spotify-error"{% endif %}>
-      <button>Load</button>
-    </div>
-    {% if error %}<p id="spotify-error" role="alert">{{ error }}</p>{% endif %}
-  </form>
-  {% endif %}
+  {% if error %}<p id="spotify-error" role="alert">{{ error }}</p>{% endif %}
 </div>
 {% endblock %}
 
