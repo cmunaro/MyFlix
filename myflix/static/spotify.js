@@ -78,7 +78,7 @@
   }
 
   function spotifyUri(embed) {
-    var match = /^https:\/\/open\.spotify\.com\/embed\/(track|album|artist|playlist)\/([a-zA-Z0-9]{22})/.exec(embed);
+    var match = /^https:\/\/open\.spotify\.com\/embed\/(track|album|artist|playlist|episode)\/([a-zA-Z0-9]{22})/.exec(embed);
     return 'spotify:' + match[1] + ':' + match[2];
   }
 
@@ -198,7 +198,8 @@
       send('resume');
       status.textContent = 'Starting playback…';
       playTimer = window.setTimeout(function () {
-        playerUnavailable('Press Play to start the preview.');
+        playerUnavailable(spotifyUri(selected).indexOf('spotify:episode:') === 0 ?
+          'Press Play to start the episode.' : 'Press Play to start the preview.');
       }, 10000);
     } else {
       send('pause');
@@ -240,7 +241,8 @@
   });
 
   function loadPreview(embed) {
-    status.textContent = fullError || 'Loading preview…';
+    status.textContent = fullError || (spotifyUri(embed).indexOf('spotify:episode:') === 0 ?
+      'Loading episode…' : 'Loading preview…');
     loadTimer = window.setTimeout(function () { playerUnavailable('Spotify did not load.'); }, 20000);
     // A replacement context keeps delayed events from an old song out of the player.
     var frame = iframe.cloneNode(false);
@@ -511,7 +513,10 @@
   if (playbackMode) { playbackMode.hidden = Boolean(full); }
   var initial = screen.getAttribute('data-start-embed');
   if (initial) {
-    start(initial, screen.getAttribute('data-start-details'), '', false);
+    var initialCardId = screen.getAttribute('data-start-card');
+    var initialCard = initialCardId && document.getElementById(initialCardId);
+    var initialTitle = initialCard && initialCard.querySelector('strong');
+    start(initial, screen.getAttribute('data-start-details'), initialTitle ? initialTitle.textContent : '', false, initialCard);
     if (window.history && history.replaceState) { history.replaceState(null, '', screen.getAttribute('data-return-url')); }
   }
 }());

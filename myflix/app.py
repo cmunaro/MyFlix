@@ -608,7 +608,7 @@ def create_app(config=None):
 
     @app.get("/spotify/player/<kind>/<identity>")
     def spotify_player_details(kind, identity):
-        if kind not in ("track", "album", "artist", "playlist") or not re.fullmatch(r"[a-zA-Z0-9]{22}", identity):
+        if kind not in ("track", "album", "artist", "playlist", "episode") or not re.fullmatch(r"[a-zA-Z0-9]{22}", identity):
             abort(404)
         _, grant = spotify_identity()
         try:
@@ -672,18 +672,23 @@ def create_app(config=None):
             abort(404)
         title, artwork, episodes, more, total = "", "", (), False, None
         notice = ""
-        if not episode:
-            if not grant:
-                notice = "Sign in to browse the episode list."
-            else:
-                try:
-                    title, artwork, episodes, more, total = spotify_pairs.podcast_episodes(grant, identity, offset)
-                except SpotifyAuthError:
-                    notice = "Spotify couldn’t load the episode list. You can still use the embedded player."
+        if not grant:
+            notice = "Sign in to browse the episode list."
+        else:
+            try:
+                title, artwork, episodes, more, total = spotify_pairs.podcast_episodes(grant, identity, offset)
+            except SpotifyAuthError:
+                notice = "Spotify couldn’t load the episode list. You can still use the embedded player."
+        episode_anchor = "spotify-episode-" + episode if episode else ""
         return render_template("spotify_podcast.html", identity=identity, search_query=search_query,
                                search_kind=search_kind, spotify_profile=name, spotify_reconnect=bool(name and not grant),
                                title=title, artwork=artwork, episodes=episodes, episode=episode, notice=notice,
-                               offset=offset, more=more, total=total, page_size=PODCAST_PAGE_SIZE)
+                               offset=offset, more=more, total=total, page_size=PODCAST_PAGE_SIZE,
+                               podcast_playback=True, player_start_card=episode_anchor,
+                               embed_url=f"https://open.spotify.com/embed/episode/{episode}?utm_source=iframe-api" if episode else "",
+                               player_details_url=url_for("spotify_player_details", kind="episode", identity=episode) if episode else "",
+                               player_return_url=url_for("spotify_podcast", identity=identity, q=search_query or None,
+                                                         kind=search_kind, offset=offset or None, _anchor=episode_anchor or None))
 
     @app.get("/spotify")
     def spotify():

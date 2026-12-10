@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const script = fs.readFileSync('myflix/static/spotify.js', 'utf8');
 const origin = 'https://open.spotify.com';
 
-function playerFixture() {
+function playerFixture(podcast = false) {
   const elements = new Map();
   const listeners = {};
   const actions = [];
@@ -13,6 +13,9 @@ function playerFixture() {
   let tick;
   let current = 0;
   let playing = false;
+  let focused;
+  let embed;
+  const messages = [];
 
   function element(attributes = {}) {
     const handlers = {};
@@ -21,7 +24,7 @@ function playerFixture() {
       textContent: '',
       addEventListener(name, callback) { handlers[name] = callback; },
       click() { handlers.click(); },
-      focus() {},
+      focus() { focused = this; },
       querySelector() { return {textContent: 'Song'}; },
       getAttribute(name) { return attributes[name] || null; },
       hasAttribute(name) { return Object.hasOwn(attributes, name); },
@@ -40,8 +43,17 @@ function playerFixture() {
     'data-spotify-embed': origin + '/embed/album/' + trackIds[0],
     'data-spotify-details': '/details'
   }), {tagName: 'A'});
-  const screen = element({'data-relay-control': '/relay', 'data-saved-url': '/track/TRACK_ID/saved'});
+  const episode = Object.assign(element({
+    'data-spotify-embed': origin + '/embed/episode/' + 'E'.repeat(22),
+    'data-spotify-details': '/episode-details'
+  }), {tagName: 'A'});
+  const screen = element(podcast ? {} : {'data-relay-control': '/relay', 'data-saved-url': '/track/TRACK_ID/saved'});
   elements.set('spotify-player-screen', screen);
+  const embedWindow = {postMessage(message) { messages.push(message.command); }};
+  elements.set('spotify-embed', {
+    cloneNode() { return {contentWindow: embedWindow}; },
+    parentNode: {replaceChild(frame) { embed = frame.src; }}
+  });
   const document = {
     body: {classList: {add() {}, remove() {}}, contains: () => true},
     getElementById(name) {
@@ -52,8 +64,9 @@ function playerFixture() {
     addEventListener(name, callback) { listeners[name] = callback; }
   };
   const window = {
-    addEventListener() {},
+    addEventListener(name, callback) { listeners[name] = callback; },
     clearTimeout() {},
+    setTimeout() {},
     setInterval(callback) { tick = callback; },
     MyFlixSpotifyRelay(url, onState) {
       stateChanged = onState;
@@ -73,8 +86,16 @@ function playerFixture() {
 
   return {
     trackIds, actions,
-    select(index) { listeners.click({target: index === 'album' ? album : tracks[index], preventDefault() {}}); },
+    select(index) {
+      const target = index === 'episode' ? episode : index === 'album' ? album : tracks[index];
+      listeners.click({target, preventDefault() {}});
+    },
     click(name) { document.getElementById('spotify-' + name).click(); },
+    ready() { listeners.message({origin, source: embedWindow, data: {type: 'ready'}}); },
+    get embed() { return embed; },
+    get hidden() { return screen.hidden; },
+    get episodeFocused() { return focused === episode; },
+    messages,
     state(position, repeat = 0) { stateChanged({paused: !playing, position, duration: 10000, repeat_mode: repeat}); },
     clock(position) { current = position; tick(); }
   };
@@ -111,6 +132,17 @@ album.state(10000);
 album.clock(10000);
 assert.equal(album.actions.length, 1, 'Spotify advances its own album playback');
 console.log('Spotify autoplay passed: TV audio clock, queue order, pause, repeat and album playback.');
+
+const podcast = playerFixture(true);
+podcast.select('episode');
+assert.equal(podcast.hidden, false);
+assert.equal(podcast.embed, origin + '/embed/episode/' + 'E'.repeat(22));
+podcast.ready();
+assert.deepEqual(podcast.messages, ['load_complete_ack', 'resume']);
+podcast.click('close');
+assert.equal(podcast.messages.at(-1), 'pause');
+assert.equal(podcast.hidden, true);
+assert.equal(podcast.episodeFocused, true);
 
 const pagination = fs.readFileSync('myflix/static/spotify-artist.js', 'utf8');
 const requests = [];

@@ -2,8 +2,8 @@
 {% block title %}{{ title or 'Podcast' }} · MyFlix{% endblock %}
 {% block scripts %}
 {% if episodes or more %}<script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='spotify.js', v='podcast-player') }}" defer></script>
 {% endblock %}
-{% block footer %}{% endblock %}
 {% block content %}
 {% from 'spotify_podcast_episode_rows.html' import episode_rows with context %}
 <div class="spotify-content spotify-browse">
@@ -15,13 +15,9 @@
     </div>
     {% endif %}
     <div class="spotify-list-actions" data-focus-row>
-      {% if episode %}
-      <a class="button secondary" href="{{ url_for('spotify_podcast', identity=identity, q=search_query or none, kind=search_kind, offset=offset or none, _anchor='spotify-episode-' ~ episode) }}" data-tv-back data-initial-focus>Back to episodes</a>
-      {% else %}
       <a class="button secondary" href="{{ url_for('spotify', q=search_query or none, kind=search_kind if search_query else none) }}" data-tv-back data-initial-focus>{{ 'Back to results' if search_query else 'Back to Spotify' }}</a>
       {% if offset %}
       <a class="button secondary" href="{{ url_for('spotify_podcast', identity=identity, q=search_query or none, kind=search_kind, offset=[0, offset - page_size]|max or none) }}">Newer episodes</a>
-      {% endif %}
       {% endif %}
     </div>
     {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
@@ -36,10 +32,10 @@
     {% elif not episode and not notice %}
     <p role="status">No episodes on this page.</p>
     {% endif %}
-    {% if episode or notice %}
+    {% if notice and not episode %}
     <iframe class="spotify-podcast-player" title="Spotify podcast player" tabindex="0" data-remote-frame
             height="352" allow="encrypted-media; autoplay"
-            src="https://open.spotify.com/embed/{{ 'episode/' ~ episode if episode else 'show/' ~ identity }}"></iframe>
+            src="https://open.spotify.com/embed/show/{{ identity }}"></iframe>
     {% endif %}
   </section>
 </div>

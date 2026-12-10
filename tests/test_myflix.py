@@ -362,18 +362,23 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b"1110 episodes", episodes.data)
         self.assertIn(b'data-rail data-vertical-rail aria-labelledby="spotify-podcast-episodes"', episodes.data)
         self.assertIn(b"A Stories episode", episodes.data)
+        embed = b"https://open.spotify.com/embed/episode/" + episode.encode() + b"?utm_source=iframe-api"
+        self.assertIn(b'data-spotify-embed="' + embed + b'"', episodes.data)
         self.assertIn(b'data-spotify-page="' + podcast.encode() + b'/episodes?q=Stories&amp;kind=show&amp;offset=25"', episodes.data)
         self.assertNotIn(b"Oldest episodes", episodes.data)
         self.assertNotIn(b"Older episodes", episodes.data)
         self.assertEqual(last_page.status_code, 200)
         self.assertIn(b'id="spotify-episode-' + episode.encode() + b'"', last_page.data)
+        self.assertIn(b'data-spotify-embed="' + embed + b'"', last_page.data)
         self.assertNotIn(b'data-next-spotify-page', last_page.data)
         self.assertEqual(phone.get(podcast + "/episodes").status_code, 401)
         self.assertEqual(upstream.call_args.args[1], "/v1/shows/1FaCiqGahURjjO42JOMiyd/episodes?limit=25&offset=1100")
         player = tv.get(podcast, query_string={"q": "Stories", "kind": "show", "offset": 1100, "episode": episode})
-        self.assertIn(b'src="https://open.spotify.com/embed/episode/' + episode.encode() + b'"', player.data)
-        self.assertIn(b'?q=Stories&amp;kind=show&amp;offset=1100#spotify-episode-' + episode.encode() +
-                      b'" data-tv-back data-initial-focus>Back to episodes', player.data)
+        self.assertIn(b'data-start-embed="' + embed + b'"', player.data)
+        self.assertIn(b'data-start-card="spotify-episode-' + episode.encode() + b'"', player.data)
+        self.assertIn(b'data-return-url="' + podcast.encode() +
+                      b'?q=Stories&amp;kind=show&amp;offset=1100#spotify-episode-' + episode.encode() + b'"', player.data)
+        self.assertNotIn(b'class="spotify-podcast-player"', player.data)
 
         with patch("myflix.spotify._spotify_json", side_effect=SpotifyAuthError(403)):
             self.assertIn(b"Allow Liked Songs", tv.get("/spotify?collection=liked").data)
@@ -683,9 +688,14 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn("frame-src https://open.spotify.com;", response.headers["Content-Security-Policy"])
         self.assertIn(b'src="https://open.spotify.com/embed/show/' + identity.encode() + b'"', response.data)
         self.assertIn(b'href="/spotify?q=example&amp;kind=show" data-tv-back data-initial-focus>Back to results', response.data)
-        self.assertNotIn(b'id="spotify-player-screen"', response.data)
+        self.assertIn(b'data-playback-screen hidden', response.data)
         self.assertEqual(self.client.get("/spotify/podcast/not-a-spotify-id").status_code, 404)
         self.assertEqual(self.client.get(f"/spotify/podcast/{identity}?episode=invalid").status_code, 404)
+        episode = "E" * 22
+        with patch("myflix.spotify._spotify_json", return_value={"title": "Stories episode"}) as upstream:
+            details = self.client.get(f"/spotify/player/episode/{episode}")
+        self.assertEqual(details.json["title"], "Stories episode")
+        self.assertEqual(upstream.call_args.args[0], "open.spotify.com")
 
     def test_spotify_category_filters_shelves_and_returns_from_player(self):
         response = self.client.get("/spotify?category=album")
