@@ -415,11 +415,13 @@ class MyFlixTest(unittest.TestCase):
         self.assertIn(b'data-media-id="27:0VjIjW4GlUZAMYd2vXMi3b"', page.data)
         self.assertIn(b"Play playlist", page.data)
         self.assertEqual(upstream.call_args.args[1], "/v1/playlists/37i9dQZF1DXcBWIGoYBM5M/items?limit=25&offset=25")
-        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "Discover Weekly"}, SpotifyAuthError(403)]):
-            page = tv.get(weekly.location)
-        self.assertNotIn(b"data-vertical-rail", page.data)
-        self.assertIn(b"Play playlist", page.data)
-        self.assertIn(b"still open its player", page.data)
+        with patch("myflix.spotify._spotify_json", side_effect=[{"name": "Discover Weekly"}, SpotifyAuthError(403)]), \
+                patch("myflix.spotify.SpotifyAccounts.search", return_value=()):
+            page = tv.get(weekly.location + "&q=Weekly&kind=playlist", follow_redirects=True)
+        self.assertEqual(len(page.history), 1)
+        self.assertNotIn(b"Play playlist", page.data)
+        self.assertIn(b'data-start-embed="https://open.spotify.com/embed/playlist/37i9dQZF1E000000000002?', page.data)
+        self.assertIn(b'data-return-url="/spotify?q=Weekly&amp;kind=playlist"', page.data)
         ben_harper = "45lorWzrKLxfKlWpV7r9CN"
         artist_link = f"https://open.spotify.com/artist/{ben_harper}"
         old_artist_link = tv.get("/spotify", query_string={"link": artist_link})
@@ -724,6 +726,10 @@ class MyFlixTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(f'data-start-embed="https://open.spotify.com/embed/playlist/{identity}?'.encode(), response.data)
         self.assertIn(f'data-return-url="/spotify?playlist={identity}"'.encode(), response.data)
+        direct = self.client.get(f"/spotify?play=1&link=https://open.spotify.com/playlist/{identity}")
+        self.assertIn(b'data-start-autoplay="1"', direct.data)
+        self.assertIn(f'data-start-embed="https://open.spotify.com/embed/playlist/{identity}?'.encode(), direct.data)
+        self.assertIn(b'data-return-url="/spotify"', direct.data)
         response = self.client.get("/spotify", query_string={
             "link": f"https://open.spotify.com.example.com/playlist/{identity}",
         })

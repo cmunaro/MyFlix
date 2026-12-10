@@ -796,7 +796,9 @@ def create_app(config=None):
                         spotify_pairs.playlist_tracks(grant, playlist, offset)
                     )
                     if not available:
-                        browse_notice = "Spotify hasn’t shared this playlist’s track list. You can still open its player."
+                        return redirect(url_for("spotify", category=category, q=search_query or None,
+                                                kind=search_kind, play=1,
+                                                link=f"https://open.spotify.com/playlist/{playlist}"))
                     elif not tracks:
                         browse_notice = "Spotify returned no songs on this page."
                 except SpotifyAuthError:
@@ -865,6 +867,7 @@ def create_app(config=None):
             full_playback=full_playback, relay_ticket=relay_ticket,
             spotify_https_origin=spotify_oauth.origin if spotify_oauth and not spotify_playback_origin() else "",
             link=link, error=error, spotify_profile=name, spotify_reconnect=reconnect,
+            player_autoplay=bool(embed_url and request.args.get("play") == "1"),
             spotify_browse_notice=browse_notice, collection=collection, playlist=playlist, artist=artist, album=album,
             list_title=list_title, list_artwork=list_artwork, tracks=tracks, more_tracks=more_tracks,
             release=release, releases=releases, more_releases=more_releases, release_page_size=RELEASE_PAGE_SIZE,

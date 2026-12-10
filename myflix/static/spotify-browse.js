@@ -4,7 +4,7 @@
   var pending;
   var main = document.querySelector('main');
 
-  function browse(url, push) {
+  function browse(url, push, link) {
     var target = document.createElement('a');
     target.href = url;
     if (target.pathname !== '/spotify' || target.host !== location.host || target.protocol !== location.protocol) {
@@ -24,6 +24,16 @@
       var page = new DOMParser().parseFromString(request.responseText, 'text/html');
       var content = page.querySelector('main .spotify-content');
       if (request.status !== 200 || !content) { location.href = target.href; return; }
+      var player = page.getElementById('spotify-player-screen');
+      var embed = player && player.getAttribute('data-start-embed');
+      if (embed) {
+        if (link && window.MyFlixSpotifyOpen) {
+          window.MyFlixSpotifyOpen(link, embed, player.getAttribute('data-start-details'));
+        } else {
+          location.href = request.responseURL || target.href;
+        }
+        return;
+      }
       if (push) { history.pushState(null, '', (request.responseURL || target.href).split('#')[0] + target.hash); }
       main.innerHTML = '';
       main.appendChild(document.importNode(content, true));
@@ -60,6 +70,6 @@
     if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
     var link = event.target;
     while (link && link.tagName !== 'A') { link = link.parentNode; }
-    if (link && !link.target && browse(link.href, true)) { event.preventDefault(); }
+    if (link && !link.target && browse(link.href, true, link)) { event.preventDefault(); }
   });
 }());

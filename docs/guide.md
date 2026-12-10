@@ -343,7 +343,7 @@ Use the centered search field in the top bar to find songs, artists, albums, pla
 - **Albums** open a track list. Choose a song or select **Play album** to play the whole release.
 - **Artists** open popular songs and a **Discography** shelf. Select a release to see its songs, or use **More releases** to browse the next set of covers. The **Songs** list below the discography loads more tracks as you approach the bottom.
 - **Podcasts** open an episode list that loads more as you approach the bottom. Select an episode to open the MyFlix fullscreen player with Spotify audio. **Back** returns focus to the selected episode.
-- **Playlists** show their tracks when Spotify grants access through its Web API. **Play playlist** is also available on the playlist page. Recommendations in **Made for you**, **Your favourite mixes**, and **Suggested stations** open the player directly. You can play Daily Mix and skip songs in MyFlix even when Spotify withholds the full track list.
+- **Playlists** show their tracks and a **Play playlist** button when Spotify grants track-list access. When Spotify withholds the track list, MyFlix opens the player directly. Recommendations in **Made for you**, **Your favourite mixes**, and **Suggested stations** also open the player directly.
 
 Use Up and Down to move through a list and OK to select a row. A song opens the fullscreen player with artwork, track details, a seek bar, Play/Pause, Previous, Next, and Repeat. Back returns focus to the song list. Use the plus button to save the current song to **Liked Songs** and the green check to remove it. Embedded playback can be limited to previews.
 

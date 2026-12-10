@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const script = fs.readFileSync('myflix/static/spotify.js', 'utf8');
 const origin = 'https://open.spotify.com';
 
-function playerFixture(podcast = false) {
+function playerFixture(embedOnly = false, initial = {}) {
   const elements = new Map();
   const listeners = {};
   const actions = [];
@@ -47,7 +47,9 @@ function playerFixture(podcast = false) {
     'data-spotify-embed': origin + '/embed/episode/' + 'E'.repeat(22),
     'data-spotify-details': '/episode-details'
   }), {tagName: 'A'});
-  const screen = element(podcast ? {} : {'data-relay-control': '/relay', 'data-saved-url': '/track/TRACK_ID/saved'});
+  const screen = element({...initial, ...(embedOnly ? {} : {
+    'data-relay-control': '/relay', 'data-saved-url': '/track/TRACK_ID/saved'
+  })});
   elements.set('spotify-player-screen', screen);
   const embedWindow = {postMessage(message) { messages.push(message.command); }};
   elements.set('spotify-embed', {
@@ -143,6 +145,60 @@ podcast.click('close');
 assert.equal(podcast.messages.at(-1), 'pause');
 assert.equal(podcast.hidden, true);
 assert.equal(podcast.episodeFocused, true);
+
+const browseScript = fs.readFileSync('myflix/static/spotify-browse.js', 'utf8');
+const browseListeners = {};
+const playlistLink = {tagName: 'A', href: 'https://myflix.test/spotify?playlist=' + 'P'.repeat(22)};
+const playlistEmbed = origin + '/embed/playlist/' + 'P'.repeat(22);
+const directPlaylist = {
+  'data-start-embed': origin + '/embed/playlist/37i9dQZF1DXcBWIGoYBM5M',
+  'data-start-details': '/playlist-details'
+};
+const direct = playerFixture(true, {...directPlaylist, 'data-start-autoplay': '1'});
+assert.deepEqual(direct.messages, [], 'Wait for the embedded player to be ready');
+direct.ready();
+assert.deepEqual(direct.messages, ['load_complete_ack', 'resume']);
+direct.ready();
+assert.deepEqual(direct.messages, ['load_complete_ack', 'resume', 'load_complete_ack']);
+
+const manual = playerFixture(true, directPlaylist);
+manual.click('playback');
+manual.ready();
+assert.deepEqual(manual.messages, ['load_complete_ack', 'resume'], 'Keep a Play press made before the iframe is ready');
+const fullDirect = playerFixture(false, {...directPlaylist, 'data-start-autoplay': '1'});
+assert.deepEqual(fullDirect.actions, ['spotify:playlist:37i9dQZF1DXcBWIGoYBM5M']);
+
+const opened = [];
+let prevented = false;
+const browseDocument = {
+  querySelector() { return {}; },
+  createElement() { return new URL('https://myflix.test/spotify'); },
+  addEventListener(name, callback) { browseListeners[name] = callback; }
+};
+class BrowseRequest {
+  open() {}
+  send() { this.status = 200; this.onload(); }
+}
+class BrowseParser {
+  parseFromString() {
+    return {
+      querySelector() { return {}; },
+      getElementById() {
+        return {getAttribute: name => name === 'data-start-embed' ? playlistEmbed : '/playlist-details'};
+      }
+    };
+  }
+}
+const browseHistory = {pushState() { assert.fail('Keep the original page and URL under the player'); }};
+vm.runInNewContext(browseScript, {
+  window: {addEventListener() {}, history: browseHistory, DOMParser: BrowseParser,
+    MyFlixSpotifyOpen(...args) { opened.push(args); }},
+  document: browseDocument, history: browseHistory, location: new URL('https://myflix.test/spotify'),
+  XMLHttpRequest: BrowseRequest, DOMParser: BrowseParser
+});
+browseListeners.click({target: playlistLink, button: 0, preventDefault() { prevented = true; }});
+assert.equal(prevented, true);
+assert.deepEqual(opened, [[playlistLink, playlistEmbed, '/playlist-details']]);
 
 const pagination = fs.readFileSync('myflix/static/spotify-artist.js', 'utf8');
 const requests = [];

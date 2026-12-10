@@ -7,10 +7,10 @@
 {% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay-media.js', v='relay-stream-recovery') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-relay.js', v='relay-stream-recovery') }}" defer></script>
 {% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='auto-next-track') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='podcast-player') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify.js', v='player-start-request') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>
-<script src="{{ url_for('static', filename='spotify-browse.js', v='centered-search') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify-browse.js', v='playlist-direct-play') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
 <form class="spotify-search-form" method="get" action="{{ url_for('spotify') }}" role="search">
@@ -182,6 +182,7 @@
         {% if full_playback and request.args.get('diagnose') == '1' %}data-diagnostics-url="{{ url_for('spotify_playback_diagnostics') }}"{% endif %}
         data-saved-url="{{ url_for('spotify_track_saved', identity='TRACK_ID') }}"
         data-start-embed="{{ embed_url }}" data-start-details="{{ player_details_url }}"
+        {% if player_autoplay %}data-start-autoplay="1"{% endif %}
         {% if player_start_card %}data-start-card="{{ player_start_card }}"{% endif %}
         data-return-url="{{ player_return_url or url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, song_offset=song_offset, q=search_query or none, kind=search_kind, _anchor=song_anchor) }}">
   <button id="spotify-close" class="button secondary" type="button">Back</button>

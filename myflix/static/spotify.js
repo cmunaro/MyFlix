@@ -170,7 +170,10 @@
       ready = true;
       window.clearTimeout(loadTimer);
       status.textContent = '';
-      if (playOnReady) { playback(true); }
+      if (playOnReady) {
+        playOnReady = false;
+        playback(true);
+      }
     } else if ((event.data.type === 'playback_update' || event.data.type === 'playback_started') && event.data.payload) {
       playerState(event.data.payload);
     } else if (event.data.type === 'error') {
@@ -192,7 +195,10 @@
       }
       return;
     }
-    if (!ready) { return; }
+    if (!ready) {
+      playOnReady = shouldPlay;
+      return;
+    }
     window.clearTimeout(playTimer);
     if (shouldPlay) {
       send('resume');
@@ -388,11 +394,12 @@
     details.send();
   }
 
-  function selectLink(link) {
+  function selectLink(link, embed, details) {
     var titleText = link.querySelector('strong');
-    start(link.getAttribute('data-spotify-embed'), link.getAttribute('data-spotify-details'),
+    start(embed || link.getAttribute('data-spotify-embed'), details || link.getAttribute('data-spotify-details'),
       titleText ? titleText.textContent : link.textContent.trim(), true, link);
   }
+  window.MyFlixSpotifyOpen = selectLink;
 
   function moveTrack(direction) {
     var link = adjacent(direction);
@@ -516,7 +523,8 @@
     var initialCardId = screen.getAttribute('data-start-card');
     var initialCard = initialCardId && document.getElementById(initialCardId);
     var initialTitle = initialCard && initialCard.querySelector('strong');
-    start(initial, screen.getAttribute('data-start-details'), initialTitle ? initialTitle.textContent : '', false, initialCard);
+    start(initial, screen.getAttribute('data-start-details'), initialTitle ? initialTitle.textContent : '',
+      screen.getAttribute('data-start-autoplay') === '1', initialCard);
     if (window.history && history.replaceState) { history.replaceState(null, '', screen.getAttribute('data-return-url')); }
   }
 }());
