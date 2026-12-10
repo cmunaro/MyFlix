@@ -240,7 +240,8 @@
           focus(nextCards[Math.min(saved === null ? start : Number(saved), nextCards.length - 1)] ||
             afterRails());
         } else if (code === 38) {
-          focus(document.querySelector('[data-initial-focus]') || document.querySelector('.tv-header a'));
+          focus(document.querySelector('[data-above-rails]') || document.querySelector('[data-initial-focus]') ||
+            document.querySelector('.tv-header a'));
           window.scrollTo(0, 0);
         } else {
           focus(afterRails());

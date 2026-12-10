@@ -56,6 +56,8 @@ function screen(storage = {}, height = 900, options = {}) {
     addEventListener(name, fn) { listeners[name] = fn; },
     querySelector(selector) {
       if (selector === '[data-after-rails]:not([hidden])') return afterRails;
+      if (selector === '[data-above-rails]') return options.quickPicks ? hero : null;
+      if (selector === '[data-initial-focus]' && options.quickPicks) return rails[0].cards[0];
       if (selector.indexOf('#spotify-bottom-player') === 0) return null;
       if (selector === '[data-tv-back]') return options.backHref ? {href: options.backHref} : null;
       return selector === '.home-hero [data-initial-focus]' ? (options.homeHero === false ? null : hero) : selector === '[data-initial-focus]' ? hero : selector === '.tv-header a' ? header : null;
@@ -98,6 +100,18 @@ const spotifyBrowse = screen({}, 900, {pathname: '/spotify', afterRails: true});
 spotifyBrowse.rails[1].cards[0].focus();
 spotifyBrowse.key(40);
 assert.equal(spotifyBrowse.document.activeElement, spotifyBrowse.afterRails, 'Down from the last shelf reaches the Spotify link field');
+const spotifyFresh = screen({}, 900, {pathname: '/spotify', quickPicks: true, userAgent: 'VIDAA'});
+assert.equal(spotifyFresh.document.activeElement, spotifyFresh.rails[0].cards[0], 'Spotify opens on the first Quick Pick');
+const spotifyHome = screen({'myflix-focus:/spotify': JSON.stringify({rail: 1, id: '11'})}, 900,
+  {pathname: '/spotify', quickPicks: true, userAgent: 'VIDAA'});
+assert.equal(spotifyHome.document.activeElement, spotifyHome.rails[1].cards[1], 'Returning to Spotify restores the saved shelf focus');
+spotifyHome.rails[0].cards[0].focus();
+spotifyHome.key(39);
+assert.equal(spotifyHome.document.activeElement, spotifyHome.rails[0].cards[1], 'Right moves from the first Quick Pick');
+spotifyHome.key(38);
+assert.equal(spotifyHome.document.activeElement, spotifyHome.hero, 'Up from Quick Picks enters the top bar');
+spotifyHome.key(40);
+assert.equal(spotifyHome.document.activeElement, spotifyHome.rails[0].cards[0], 'Down from the top bar re-enters Quick Picks');
 const spotifyPlayer = screen({}, 900, {pathname: '/spotify', search: '?link=track', backHref: '/spotify'});
 spotifyPlayer.key(461);
 assert.equal(spotifyPlayer.location.href, '/spotify', 'Back from the Spotify player returns to Spotify browsing');

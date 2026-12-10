@@ -29,7 +29,7 @@ def main():
             config["SPOTIFY_LAN_CA_FILE"] = str(https.ca_file)
             config["SPOTIFY_RELAY_LOOPBACK_PORT"] = https.port if bind in ("0.0.0.0", "127.0.0.1") else ""
         # Generate the public CA before registering Spotify's receiver.
-        adapter = https.prepare_certificate()
+        https.prepare_certificate()
     app = create_app(config)
     stop = threading.Event()
     ready = app.extensions["startup_ready"] = threading.Event()
@@ -99,7 +99,7 @@ def main():
 
     try:
         if https:
-            https_server = https.server(app, bind, adapter)
+            https_server = https.server(app, bind)
             https_server.prepare()
             https_worker = threading.Thread(target=https_server.serve, name="https-listener")
             https_worker.start()

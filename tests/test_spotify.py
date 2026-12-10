@@ -97,12 +97,15 @@ class SpotifyTest(unittest.TestCase):
         header = response.data.split(b'</header>', 1)[0]
         self.assertIn(b'<form class="spotify-search-form" method="get" action="/spotify" role="search">', header)
         self.assertIn(b'id="spotify-search" type="search" name="q"', header)
+        self.assertIn(b'title="Search Spotify" data-above-rails', header)
         self.assertIn(b'id="spotify-player-screen" role="dialog" aria-modal="true" aria-label="Spotify playback" data-playback-screen hidden', response.data)
         for label in (b"Quick picks", b"Playlists", b"Albums", b"Songs"):
             self.assertIn(b'data-rail aria-label="' + label + b'"', response.data)
         self.assertIn(b'data-rail aria-label="Quick picks continued"', response.data)
         self.assertIn(b'id="spotify-feature-title"', response.data)
         picks = response.data.split(b'aria-label="Quick picks"', 1)[1].split(b'aria-label="Playlists"', 1)[0]
+        self.assertIn(b"data-initial-focus", picks.split(b"</a>", 1)[0])
+        self.assertEqual(picks.count(b"data-initial-focus"), 1)
         self.assertEqual(picks.count(b'data-spotify-kind="playlist"'), 7)
         self.assertNotIn(b'data-spotify-kind="track"', picks)
         self.assertNotIn(b'data-spotify-kind="album"', picks)

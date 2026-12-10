@@ -222,7 +222,7 @@ Discovery cards open details with a **Find in Downloads** search; they do not ad
 
 ## Docker Compose
 
-Compose runs MyFlix and its bundled VibraVid engine in one container. The startup log prints `Open MyFlix at https://127.0.0.1:8443` by default, using your configured HTTPS hostname and published port if you change them. Browser access over HTTP remains available on port 8090 for devices that cannot trust a private CA. Keep access on a trusted LAN because admin is password-free.
+Compose runs MyFlix and its bundled VibraVid engine in one container. The startup log prints `Open MyFlix at https://127.0.0.1:8443` by default, using your configured HTTPS hostname and published port if you change them. The HTTPS port speaks HTTP/2, so a TV browser that accepts the certificate for a page also loads its scripts and styles over the same connection. MyFlix keeps its server certificate in the data volume, so devices see the same certificate after restarts. Browser access over HTTP remains available on port 8090 for devices that cannot trust a private CA. Keep access on a trusted LAN because admin is password-free.
 
 Start with `docker compose up`. Compose builds the MyFlix image and creates a named volume for MyFlix data and certificates. Admin → Settings defaults to `/var/lib/myflix/library` inside that volume. To import a local video, run `docker compose cp "My Film.mp4" myflix:/var/lib/myflix/library/`, then use **Library → Scan** in Admin or wait for the background scan.
 
