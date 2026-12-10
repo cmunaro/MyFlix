@@ -48,7 +48,7 @@ class MyFlixTest(unittest.TestCase):
         response = self.client.get("/thumbnail")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, "image/png")
-        self.assertEqual(response.data, (Path(__file__).resolve().parent.parent / "res" / "myflix-thumbnail.png").read_bytes())
+        self.assertEqual(response.data, (Path(__file__).resolve().parent.parent / "myflix" / "static" / "myflix-thumbnail.png").read_bytes())
         response.close()
 
     def post(self, path, data=None, body=None):

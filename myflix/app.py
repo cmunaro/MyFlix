@@ -180,7 +180,7 @@ def create_app(config=None):
 
     @app.get("/thumbnail")
     def thumbnail():
-        return send_file(Path(app.root_path).parent / "res" / "myflix-thumbnail.png", mimetype="image/png")
+        return send_file(Path(app.static_folder) / "myflix-thumbnail.png", mimetype="image/png")
 
     @app.get("/art/<int:media_id>/<any(poster,backdrop):kind>")
     def art(media_id, kind):
