@@ -207,7 +207,8 @@ def analyze(path, ffmpeg, ffprobe, stop):
 
 def fingerprint(path, *, location=None):
     stat = path.stat()
-    return hashlib.sha256(json.dumps([VERSION, str(location or path), stat.st_size, stat.st_mtime_ns]).encode()).hexdigest()
+    canonical = Path(location or path).resolve()
+    return hashlib.sha256(json.dumps([VERSION, str(canonical), stat.st_size, stat.st_mtime_ns]).encode()).hexdigest()
 
 
 class CreditsCache:

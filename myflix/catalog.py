@@ -220,9 +220,14 @@ def import_completed(database, path, library):
         root = settings(db)["videos_path"]
         if root != str(library):
             raise ValueError("The configured library changed during publication")
-        relative = str(Path(path).relative_to(Path(root).resolve(strict=True)))
-        target = media_path(root, relative)
-        if target != Path(root).resolve() / relative:
+        configured_root = Path(root)
+        resolved_root = configured_root.resolve(strict=True)
+        published = Path(path)
+        # Normalize the library prefix only so symlinks inside it remain detectable.
+        prefix = configured_root if published.is_relative_to(configured_root) else resolved_root
+        relative = str(published.relative_to(prefix))
+        target = media_path(resolved_root, relative)
+        if target != resolved_root / relative:
             raise ValueError("Published media must not use symbolic links")
         stat = target.stat()
         if not stat.st_size or target.suffix.lower() not in EXTENSIONS:

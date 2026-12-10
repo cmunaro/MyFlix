@@ -67,7 +67,9 @@ class CreditsTest(unittest.TestCase):
                                           (fingerprint(self.video),)).fetchone()[0], time.time())
 
     def test_legacy_media_cache_migrates_without_losing_results(self):
-        signature = fingerprint(self.video)
+        alias = self.base / 'library-alias'
+        alias.symlink_to(self.library.resolve(), target_is_directory=True)
+        signature = fingerprint(alias / self.video.name)
         with connect(self.database) as db:
             db.execute('DROP TABLE credits')
             db.execute('CREATE TABLE credits(media_id INTEGER PRIMARY KEY,fingerprint TEXT,position REAL,retry_at REAL)')

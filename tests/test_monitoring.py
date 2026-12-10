@@ -744,10 +744,18 @@ class MonitoringTest(unittest.TestCase):
         with connect(self.database) as db:
             self.assertEqual([r["name"] for r in db.execute("PRAGMA table_info(download_requests)")], ["root", "download_id", "body"])
             # The old release's insertion format must remain usable on rollback.
-            db.execute("INSERT INTO download_requests VALUES(?,'legacy-unknown',?)", (str(self.library), '{"site":"example","payload":{"name":"Unknown"}}'))
+            db.execute("INSERT INTO download_requests VALUES(?,'legacy-unknown',?)",
+                       (str(self.library), '{"site":"example","payload":{"name":"Unknown","is_movie":true}}'))
         initialize(self.database)
-        self.assertEqual(self.monitor.recover_startup()["interrupted"], 1)
-        self.assertEqual(self.monitor.recover_startup()["interrupted"], 0)
+        with patch.object(time, "CLOCK_BOOTTIME", 7, create=True):
+            with patch.object(time, "clock_gettime", side_effect=OSError):
+                self.assertEqual(self.monitor.recover_startup()["interrupted"], 0)
+            with patch.object(time, "clock_gettime", return_value=60):
+                self.assertEqual(self.monitor.recover_startup()["interrupted"], 1)
+                self.assertEqual(self.monitor.recover_startup()["interrupted"], 0)
+        with connect(self.database) as db:
+            self.assertEqual(tuple(db.execute("""SELECT state,submitted_at FROM download_request_state
+                WHERE download_id='legacy-unknown'""").fetchone()), ("submitted", 0))
 
     def test_reboot_recovers_saved_film_request_but_requires_review_for_episode_ranges(self):
         film = {"site": "example", "payload": {"name": "Film", "is_movie": True}}
@@ -1103,12 +1111,21 @@ class MonitoringTest(unittest.TestCase):
 
     def test_sanitized_alias_is_shared_by_scan_and_completion(self):
         from myflix.catalog import import_completed
+        alias = self.base / 'library-alias'
+        alias.symlink_to(self.library.resolve(), target_is_directory=True)
+        self.library = alias
+        with connect(self.database) as db:
+            db.execute("UPDATE settings SET value=? WHERE key='videos_path'", (str(alias),))
         self.payload['name'] = 'Gli anelli: Il potére'
         self.follow('My series')
         self.video('Gli anelli Il potere S01E01 First.mkv')
         scan(self.database)
         second = self.video('Gli anelli Il potere S01E02 Second.mkv')
         import_completed(self.database, second, self.library)
+        symlink = alias / 'Gli anelli Il potere S01E03 Link.mkv'
+        symlink.symlink_to(second.resolve())
+        with self.assertRaisesRegex(ValueError, 'must not use symbolic links'):
+            import_completed(self.database, symlink, self.library)
         with connect(self.database) as db:
             self.assertEqual([r[0] for r in db.execute('SELECT series FROM media')], ['My series', 'My series'])
 
@@ -1199,7 +1216,7 @@ class MonitoringTest(unittest.TestCase):
         scan(self.database)
         with connect(self.database) as db:
             self.assertEqual(tuple(db.execute("SELECT media_id,position,duration,watched FROM progress").fetchone()), (media_id, 96, 100, 1))
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
         outside = self.base / "private.mp4"
         outside.write_bytes(b"private")
         file.unlink()
