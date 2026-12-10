@@ -3,48 +3,60 @@
 {% block body_class %}tv-browse spotify-view{% endblock %}
 {% block scripts %}
 {% if pair_status in ('waiting', 'checking', 'ready') %}
-<script src="{{ url_for('static', filename='spotify-pair.js') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify-pair.js', v='pair-steps') }}" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
-<div class="spotify-content">
-  <section class="spotify-detail">
+<div class="spotify-content spotify-account">
+  <section class="spotify-account-info">
     <h1>Spotify account</h1>
-    {% if spotify_profile %}
-    <p>Signed in as <strong><bdi>{{ spotify_profile }}</bdi></strong></p>
-    {% endif %}
-    {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
-    {% if pair_status %}
-    <div id="spotify-pair" data-status-url="{{ url_for('spotify_pair_status') }}" data-return-url="{{ url_for('spotify') }}">
-      {% if pair_status == 'waiting' %}
-      <img class="spotify-pair-qr" id="spotify-pair-qr" src="{{ url_for('spotify_pair_qr') }}" alt="Spotify sign-in QR code">
-      {% endif %}
-      <p id="spotify-pair-status" role="status">
-        {% if pair_status == 'waiting' %}Scan with your phone’s camera to connect Spotify for all MyFlix devices.
-        {% elif pair_status == 'cancelled' %}Sign-in was cancelled on your phone.
-        {% elif pair_status == 'failed' %}Spotify couldn’t finish signing in. Get a new code to try again.
-        {% elif pair_status == 'expired' %}This code has expired. Get a new code to try again.
-        {% else %}Completing sign-in…
-        {% endif %}
-      </p>
-    </div>
-    {% endif %}
-    <div class="spotify-actions">
+    <div class="spotify-account-profile">
       {% if spotify_profile %}
-      <form method="post" action="{{ url_for('spotify_sign_out') }}">
-        <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        <button>Sign out everywhere</button>
-      </form>
+      <span class="spotify-account-avatar" aria-hidden="true">{{ spotify_profile[:1]|upper }}</span>
+      <p><strong><bdi>{{ spotify_profile }}</bdi></strong><span>Connected on every MyFlix device</span></p>
+      {% else %}
+      <span class="spotify-account-avatar is-empty" aria-hidden="true"></span>
+      <p><strong>Not connected</strong><span>Sign in once to browse your playlists, Liked Songs and recent listening</span></p>
       {% endif %}
+    </div>
+    {% if notice %}<p class="spotify-account-notice" role="status">{{ notice }}</p>{% endif %}
+    {% set retry = pair_status in ('expired', 'failed', 'cancelled') %}
+    <div class="spotify-account-actions">
+      <a class="button play" href="{{ url_for('spotify') }}"{% if not retry %} data-initial-focus{% endif %} data-tv-back>Back to Spotify</a>
       {% if pair_status %}
       <form method="post" action="{{ url_for('spotify_pair_restart') }}">
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        <button>New code</button>
+        <button class="button secondary"{% if retry %} data-initial-focus{% endif %}>New code</button>
       </form>
       {% endif %}
-      <a class="button secondary" href="{{ url_for('spotify') }}" data-initial-focus data-tv-back>Back to Spotify</a>
-      {% if request.is_secure %}<a class="button secondary" href="{{ url_for('widevine_test') }}">Widevine test</a>{% endif %}
+      {% if spotify_profile %}
+      <form method="post" action="{{ url_for('spotify_sign_out') }}">
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <button class="button secondary">Sign out everywhere</button>
+      </form>
+      {% endif %}
     </div>
   </section>
+  {% if pair_status %}
+  <section class="spotify-pair" id="spotify-pair" aria-label="Sign in with your phone"
+           data-status-url="{{ url_for('spotify_pair_status') }}" data-return-url="{{ url_for('spotify') }}">
+    {% if pair_status == 'waiting' %}
+    <img class="spotify-pair-qr" id="spotify-pair-qr" src="{{ url_for('spotify_pair_qr') }}" alt="Spotify sign-in QR code">
+    <ol class="spotify-pair-steps">
+      <li>Point your phone’s camera at the code</li>
+      <li>Sign in to Spotify and agree</li>
+      <li>This TV continues on its own</li>
+    </ol>
+    {% endif %}
+    <p class="spotify-pair-status" id="spotify-pair-status" role="status">
+      {% if pair_status == 'waiting' %}Waiting for your phone…
+      {% elif pair_status == 'cancelled' %}Sign-in was cancelled on your phone.
+      {% elif pair_status == 'failed' %}Spotify couldn’t finish signing in. Get a new code to try again.
+      {% elif pair_status == 'expired' %}This code has expired. Get a new code to try again.
+      {% else %}Completing sign-in…
+      {% endif %}
+    </p>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

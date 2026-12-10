@@ -151,24 +151,6 @@ def register_spotify_routes(app):
 
         return Response(audio_events(), mimetype="text/event-stream")
 
-    @app.get("/widevine-test")
-    def widevine_test():
-        return render_template("widevine_test.html")
-
-    @app.post("/widevine-test")
-    def widevine_test_result():
-        if not request.is_secure or not request.content_length or request.content_length > 512:
-            abort(400)
-        result = request.get_json(silent=True)
-        if not isinstance(result, str) or not re.fullmatch(
-            r"(?:passed|no-eme|shaka-unavailable|unsupported-browser|wrong-key-system|timeout|"
-            r"(?:shaka|media)-error(?: [0-9]{1,4})?(?: http [0-9]{3})?) at [0-9]{1,3}s", result
-        ):
-            abort(400)
-        browser = "VIDAA" if "vidaa" in request.user_agent.string.lower() else "browser"
-        app.logger.info("Widevine test (%s): %s", browser, result)
-        return "", 204
-
     @app.post("/spotify/player/token")
     def spotify_playback_token():
         if not spotify_playback_origin():
@@ -643,12 +625,6 @@ def register_spotify_routes(app):
                 )
             else:
                 response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://*.scdn.co https://*.spotifycdn.com; frame-src https://open.spotify.com; frame-ancestors 'none'; form-action 'self'"
-        elif request.endpoint == "widevine_test":
-            response.headers["Content-Security-Policy"] = (
-                "default-src 'self'; style-src 'self'; script-src 'self' https://cdn.jsdelivr.net; "
-                "connect-src 'self' https://storage.googleapis.com https://cwip-shaka-proxy.appspot.com; "
-                "media-src blob:; frame-ancestors 'none'; form-action 'self'"
-            )
         elif request.endpoint == "spotify_callback":
             response.headers["Referrer-Policy"] = "no-referrer"
         return response

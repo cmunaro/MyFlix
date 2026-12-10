@@ -3,6 +3,7 @@
   var panel = document.getElementById('spotify-pair');
   var message = document.getElementById('spotify-pair-status');
   var image = document.getElementById('spotify-pair-qr');
+  var steps = panel.querySelector('.spotify-pair-steps');
   var csrf = document.querySelector('meta[name="csrf-token"]').content;
   var messages = {
     expired: 'This code has expired. Get a new code to try again.',
@@ -26,6 +27,7 @@
         window.location.replace(panel.getAttribute('data-return-url'));
       } else if (messages[state]) {
         if (image) { image.hidden = true; image.style.display = 'none'; }
+        if (steps) { steps.hidden = true; }
         message.textContent = messages[state];
       } else {
         if (state === 'checking') { message.textContent = 'Completing sign-in…'; }

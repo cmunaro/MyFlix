@@ -10,6 +10,7 @@ from threading import Event
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from flask import render_template, session
 from itsdangerous import URLSafeTimedSerializer
 
 from myflix.app import create_app
@@ -145,6 +146,20 @@ class SpotifyTest(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(b"registered HTTPS callback your phone can reach", response.data)
                 self.assertEqual(client.get("/spotify/pair/qr").status_code, 404)
+
+    def test_spotify_account_focuses_the_next_useful_action(self):
+        app = create_app({"TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": ""})
+        for status, focused in (("waiting", b'data-tv-back'), ("", b'data-tv-back'),
+                                ("expired", b'New code'), ("failed", b'New code')):
+            with self.subTest(status=status), app.test_request_context("/spotify/account"):
+                session["csrf"] = "token"
+                page = render_template("spotify_account.html", spotify_profile="", notice="",
+                                       pair_status=status).encode()
+                self.assertEqual(page.count(b"data-initial-focus"), 1)
+                marker = page.index(b"data-initial-focus")
+                element = page[page.rindex(b"<", 0, marker):page.index(b"</", marker)]
+                self.assertIn(focused, element)
+                self.assertNotIn(b"widevine", page.lower())
 
     def test_spotify_qr_signs_in_all_devices_after_the_requesting_browser_claims(self):
         origin = "https://192.168.1.38:8443"
@@ -673,26 +688,6 @@ class SpotifyTest(unittest.TestCase):
         self.assertIsNone(relay.receiver_grant(relay.playback.receiver))
         self.assertIsNone(app.extensions["spotify_relay_grant"]())
         self.assertEqual(phone.get(favourite, base_url=origin).status_code, 401)
-
-    def test_widevine_test_can_run_independently_of_spotify(self):
-        origin = "https://192.168.1.38:8443"
-        app = create_app({"TESTING": True, "DATABASE": self.database, "SPOTIFY_CLIENT_ID": ""})
-        tv = app.test_client()
-        account = tv.get("/spotify/account", base_url=origin)
-        self.assertIn(b'href="/widevine-test"', account.data)
-        page = tv.get("/widevine-test", base_url=origin)
-        self.assertIn(b'id="widevine-video"', page.data)
-        self.assertIn("https://cwip-shaka-proxy.appspot.com", page.headers["Content-Security-Policy"])
-        with tv.session_transaction(base_url=origin) as browser:
-            csrf = {"X-CSRF-Token": browser["csrf"]}
-        self.assertEqual(tv.post("/widevine-test", base_url=origin, json="passed at 20s").status_code, 403)
-        with self.assertLogs("myflix.app", level="INFO") as logs:
-            response = tv.post("/widevine-test", base_url=origin, json="passed at 20s",
-                               headers={**csrf, "User-Agent": "VIDAA/4.0"})
-        self.assertEqual(response.status_code, 204)
-        self.assertIn("Widevine test (VIDAA): passed at 20s", logs.output[0])
-        self.assertEqual(tv.post("/widevine-test", base_url=origin, headers=csrf,
-                                 json="unrecognized result").status_code, 400)
 
     def test_spotify_ignores_legacy_profile_only_cookie(self):
         origin = "https://192.168.1.38:8443"

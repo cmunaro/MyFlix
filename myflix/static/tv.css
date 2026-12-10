@@ -180,8 +180,6 @@
 .spotify-view .tv-header { position: fixed; height: 80px; background: #141c19; }
 .spotify-content { padding: 96px 0 42px; }
 .spotify-content h1 { margin: 0 0 20px; font-size: 46px; }
-.widevine-test { padding-left: 4%; padding-right: 4%; }
-.widevine-test video { display: block; width: 100%; max-width: 640px; height: 42vh; background: #000; }
 .spotify-browse { background: linear-gradient(#1a2721 0, #151d19 285px, #141414 560px); }
 .spotify-browse-notice { margin: 0 4% 12px; color: var(--muted); font-size: 17px; }
 .spotify-search-form {
@@ -305,7 +303,46 @@
 #spotify-status { margin: 4px 0 0; min-height: 1.4em; text-align: center; color: var(--muted); font-size: 14px; }
 .spotify-full-link, #spotify-liked-connect { text-decoration: underline; }
 #spotify-embed { position: absolute; width: 456px; height: 152px; clip: rect(0, 0, 0, 0); border: 0; pointer-events: none; }
-.spotify-pair-qr { display: block; width: 300px; max-width: 100%; height: auto; border-radius: 8px; }
+.spotify-account { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 120px 6% 60px;
+  background: radial-gradient(ellipse at 20% 30%, #1d3a2a 0, #141c19 45%, #141414 80%); }
+.spotify-account-info { flex: 0 1 760px; min-width: 0; margin-right: 6%; }
+.spotify-account-info h1 { margin: 0 0 34px; font-size: 52px; letter-spacing: -1px; }
+.spotify-account-profile { display: flex; align-items: center; margin-bottom: 30px; }
+.spotify-account-profile p { display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.spotify-account-profile strong { overflow: hidden; font-size: 30px; white-space: nowrap; text-overflow: ellipsis; }
+.spotify-account-profile p span { color: var(--muted); font-size: 19px; }
+.spotify-account-avatar { display: flex; flex: 0 0 76px; align-items: center; justify-content: center; width: 76px; height: 76px;
+  margin-right: 22px; border-radius: 50%; background: #1ed760; color: #112318; font-size: 36px; font-weight: 900; }
+.spotify-account-avatar.is-empty { border: 3px dashed #5c6b63; background: transparent; }
+.spotify-account-notice { margin: 0 0 30px; padding: 14px 18px; border-left: 4px solid #1ed760; border-radius: 4px;
+  background: #ffffff12; font-size: 19px; }
+.spotify-account-actions { display: flex; flex-wrap: wrap; align-items: center; }
+.spotify-account-actions form { margin: 0; }
+.spotify-account-actions .button { margin: 0 16px 16px 0; }
+.spotify-pair { flex: 0 0 auto; width: 380px; padding: 28px; border-radius: 16px; background: #ffffff0f; text-align: center; }
+.spotify-pair-qr { display: block; width: 100%; height: auto; padding: 14px; border-radius: 12px; background: #fff; }
+.spotify-pair-steps { margin: 22px 0 0; padding: 0; list-style: none; counter-reset: step; text-align: left; font-size: 18px; }
+.spotify-pair-steps li { position: relative; margin-bottom: 10px; padding-left: 42px; line-height: 30px; counter-increment: step; }
+.spotify-pair-steps li:before { content: counter(step); position: absolute; top: 0; left: 0; width: 30px; height: 30px;
+  border-radius: 50%; background: #25432e; color: #1ed760; font-weight: 700; text-align: center; }
+.spotify-pair-status { margin: 14px 0 0; color: var(--muted); font-size: 18px; }
+.spotify-pair-qr[hidden] + .spotify-pair-steps, .spotify-pair-steps[hidden] { display: none; }
+@media (max-width: 1000px) {
+  .spotify-account { display: block; min-height: 0; padding-top: 130px; }
+  .spotify-account-info { margin: 0 0 34px; }
+  .spotify-pair { width: 340px; max-width: 100%; }
+}
+@media (max-height: 800px) {
+  .spotify-account { padding-top: 96px; padding-bottom: 24px; }
+  .spotify-account-info h1 { margin-bottom: 24px; font-size: 44px; }
+  .spotify-pair { width: 320px; padding: 20px; }
+  .spotify-pair-steps { margin-top: 16px; font-size: 16px; }
+  .spotify-pair-steps li { margin-bottom: 6px; }
+}
+@media (min-width: 1700px) {
+  .spotify-account-info h1 { font-size: 64px; }
+  .spotify-pair { width: 440px; }
+}
 .spotify-card { flex-basis: calc(15% - 18px); padding: 6px; border-radius: 8px; }
 .spotify-card:focus { background: #2b3c34; }
 .spotify-release-page { flex: 0 0 auto; align-self: center; }
