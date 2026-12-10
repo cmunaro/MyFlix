@@ -8,6 +8,7 @@
 !myflix/**
 !deploy/
 !deploy/Caddyfile
+!deploy/caddy-start.sh
 !deploy/limited_process.py
 !deploy/vibravid_publish.py
 **/__pycache__/

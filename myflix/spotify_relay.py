@@ -7,6 +7,7 @@ import re
 import select
 import secrets
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -83,7 +84,22 @@ class SpotifyRelay:
 
     @property
     def available(self):
-        return all(self.tools.values()) and bool(self.certificate and Path(self.certificate).is_file())
+        return all(self.tools.values()) and bool(
+            self.certificate and (self.loopback_port or Path(self.certificate).is_file()))
+
+    def _wait_for_proxy(self, stopped):
+        deadline = time.monotonic() + 150
+        while not stopped.is_set() and time.monotonic() < deadline:
+            if Path(self.certificate).is_file():
+                try:
+                    with socket.create_connection(("127.0.0.1", self.loopback_port), timeout=1):
+                        return True
+                except OSError:
+                    pass
+            stopped.wait(1)
+        if stopped.is_set():
+            return False
+        raise TimeoutError("The local Spotify HTTPS proxy did not become ready")
 
     def warm(self, grant):
         with self.lock:
@@ -224,6 +240,8 @@ class SpotifyRelay:
     def _run(self, playback):
         pulse = browser = runtime = None
         try:
+            if self.loopback_port and not self._wait_for_proxy(playback.stopped):
+                return
             self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
             runtime = tempfile.TemporaryDirectory(prefix="myflix-spotify-")
             pulse_runtime = Path(runtime.name) / "pulse"
@@ -249,7 +267,9 @@ class SpotifyRelay:
             with self.lock:
                 playback.audio_env = env
                 self.lock.notify_all()
-            profile = self.home / "browser"
+            # The server owns the Spotify grant. A fresh profile avoids
+            # Chromium singleton locks surviving a container replacement.
+            profile = Path(runtime.name) / "browser"
             register_widevine(profile)
             routing = []
             if self.loopback_port:

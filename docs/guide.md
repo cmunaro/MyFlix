@@ -365,31 +365,9 @@ For VIDAA browsers that lose Spotify audio during full playback, Raspberry Pi OS
 
 #### Spotify relay with Docker on ARM64
 
-The `spotify-relay` runtime includes Chromium, the Raspberry Pi Widevine package, and the audio tools. It runs the same receiver as Raspberry Pi OS. The host must allow unprivileged user namespaces for Chromium’s sandbox.
+With the existing Spotify Client ID and HTTPS address configured, ARM64 Docker builds include Chromium, Widevine, and the audio tools. Compose supplies the Chromium sandbox profile and shares Caddy’s public CA with the receiver. The host must allow unprivileged user namespaces for Chromium’s sandbox.
 
-1. Deploy the stack with HTTPS first. Copy Caddy’s public `root.crt` into the MyFlix data directory as `spotify-lan-ca.crt`. The MyFlix container user needs read access to that file.
-
-   ```sh
-   docker compose cp https:/data/caddy/pki/authorities/local/root.crt ./spotify-lan-ca.crt
-   chmod 644 ./spotify-lan-ca.crt
-   docker compose cp ./spotify-lan-ca.crt myflix:/var/lib/myflix/spotify-lan-ca.crt
-   ```
-
-2. Generate the ARM64 seccomp profile. It starts with Docker’s default filter and allows Chromium’s user, PID, and network namespace calls.
-
-   ```sh
-   python3 deploy/spotify_seccomp.py > spotify-seccomp.json
-   ```
-
-3. Add these values to `.env` or the Portainer stack environment, then rebuild and redeploy. For Portainer, put the JSON where the Portainer Compose process can read it and set `MYFLIX_SECCOMP_PROFILE` to that path.
-
-   ```dotenv
-   MYFLIX_DOCKER_RUNTIME=spotify-relay
-   MYFLIX_SECCOMP_PROFILE=./spotify-seccomp.json
-   SPOTIFY_PI_RELAY=1
-   ```
-
-   The receiver connects to the stack’s shared Caddy listener through loopback and keeps the configured HTTPS callback origin for certificate validation. Open the stack’s HTTPS address on VIDAA, sign in with Spotify Premium, and open the Spotify screen to warm the receiver.
+After updating an existing stack, open Spotify on VIDAA. MyFlix switches to the configured HTTPS address. Pair with Spotify Premium there if the TV previously signed in over HTTP.
 
 ## TV compatibility
 

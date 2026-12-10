@@ -214,7 +214,7 @@
     <div class="spotify-player-feedback">
       {% if not relay_ticket and not podcast_playback %}<span id="spotify-playback-mode"{% if full_playback %} hidden{% endif %}>Spotify preview</span>{% endif %}
       {% if not podcast_playback and spotify_https_origin %}
-      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, q=search_query or none, kind=search_kind) }}">Full playback</a>
+      <a class="spotify-full-link" href="{{ spotify_https_origin }}{{ url_for('spotify', category=category, collection=collection, playlist=playlist, artist=artist, release=release, album=album, offset=track_offset, q=search_query or none, kind=search_kind, link=link if embed_url else none, play=1 if player_autoplay else none) }}">Full playback</a>
       {% elif not podcast_playback and not full_playback %}
       <a class="spotify-full-link" href="{{ url_for('spotify_account', reconnect=1) }}">Enable full playback</a>
       {% endif %}

@@ -41,12 +41,13 @@ def create_app(config=None):
     app = Flask(__name__)
     app.session_interface = MyFlixSessionInterface()
     data = Path(os.environ.get("MYFLIX_DATA", "data")).resolve()
+    relay_mode = os.environ.get("SPOTIFY_PI_RELAY", "")
     app.config.update(DATABASE=str(data / "myflix.sqlite3"),
                       VIBRAVID_ADDRESS="http://127.0.0.1:0",
                       SPOTIFY_CLIENT_ID=os.environ.get("SPOTIFY_CLIENT_ID", ""),
                       SPOTIFY_REDIRECT_URI=os.environ.get("SPOTIFY_REDIRECT_URI", ""),
                       SPOTIFY_LAN_CA_FILE=os.environ.get("SPOTIFY_LAN_CA_FILE", ""),
-                      SPOTIFY_PI_RELAY=os.environ.get("SPOTIFY_PI_RELAY") == "1",
+                      SPOTIFY_PI_RELAY=relay_mode == "1" or (relay_mode == "auto" and bool(shutil.which("chromium"))),
                       SPOTIFY_RELAY_LOOPBACK_PORT=os.environ.get("SPOTIFY_RELAY_LOOPBACK_PORT", ""),
                       MAX_CONTENT_LENGTH=16 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")

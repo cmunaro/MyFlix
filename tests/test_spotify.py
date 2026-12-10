@@ -3,6 +3,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from itsdangerous import URLSafeTimedSerializer
 from myflix.app import create_app
 from myflix.db import connect
 from myflix.spotify import SpotifyAuthError, _personal_shelves
-from myflix.spotify_relay import register_widevine
+from myflix.spotify_relay import SpotifyRelay, register_widevine
 
 
 class SpotifyTest(unittest.TestCase):
@@ -39,6 +40,26 @@ class SpotifyTest(unittest.TestCase):
         hint.write_text('{"Path":"existing-chromium-component"}')
         register_widevine(profile, package)
         self.assertEqual(json.loads(hint.read_text()), {"Path": "existing-chromium-component"})
+
+    def test_docker_receiver_waits_for_the_public_ca_before_connecting(self):
+        root = Path(self.database).parent
+        ca = root / "root.crt"
+        with patch("myflix.spotify_relay.shutil.which", return_value="/usr/bin/tool"):
+            relay = SpotifyRelay(root, "https://myflix.home.arpa/spotify/player/receiver", str(ca),
+                                 None, None, loopback_port=8443)
+        self.assertTrue(relay.available)
+        stopped = Event()
+
+        def connect_proxy(address, *, timeout):
+            self.assertTrue(ca.is_file())
+            self.assertEqual(address, ("127.0.0.1", 8443))
+            return nullcontext()
+
+        with patch.object(stopped, "wait", side_effect=lambda _: ca.touch()) as wait, \
+                patch("myflix.spotify_relay.socket.create_connection", side_effect=connect_proxy) as connect:
+            self.assertTrue(relay._wait_for_proxy(stopped))
+        wait.assert_called_once()
+        connect.assert_called_once()
 
     def test_spotify_home_suggests_catalog_radio_and_handles_missing_follow_permission(self):
         artist = {"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Example artist"}
@@ -494,6 +515,17 @@ class SpotifyTest(unittest.TestCase):
                 "SPOTIFY_REDIRECT_URI": origin + "/spotify/callback", "SPOTIFY_PI_RELAY": True,
             })
         tv, phone = app.test_client(), app.test_client()
+        http_origin = "http://192.168.1.38:8090"
+        tv_headers = {"User-Agent": "Mozilla/5.0 (Linux) Hisense"}
+        selection = "/spotify?play=1&link=https://open.spotify.com/playlist/" + "P" * 22
+        for path in (selection, "/spotify/account?reconnect=1"):
+            with self.subTest(path=path):
+                upgrade = tv.get(path, base_url=http_origin, headers=tv_headers)
+                self.assertEqual(upgrade.status_code, 302)
+                self.assertEqual(upgrade.location, origin + path)
+        desktop = phone.get(selection, base_url=http_origin)
+        self.assertIn(b'href="' + origin.encode() + b'/spotify?link=https://open.spotify.com/playlist/'
+                      + b"P" * 22 + b'&amp;play=1">Full playback', desktop.data)
         start = tv.get("/spotify/account?reconnect=1", base_url=origin)
         self.assertIn(b'id="spotify-pair-qr"', start.data)
         ssl_cookie = start.headers["Set-Cookie"]
@@ -555,7 +587,7 @@ class SpotifyTest(unittest.TestCase):
         with patch("myflix.spotify.SpotifyAccounts.home", return_value=((), None, (), False)):
             player = tv.get("/spotify", base_url=origin)
             trace_player = tv.get("/spotify?diagnose=1", base_url=origin)
-            relay_player = tv.get("/spotify", base_url=origin, headers={"User-Agent": "VIDAA/4.0"})
+            relay_player = tv.get("/spotify", base_url=origin, headers=tv_headers)
         self.assertIn(b'data-streaming-token="/spotify/player/token"', player.data)
         self.assertNotIn(b'data-diagnostics-url=', player.data)
         self.assertIn(b'data-diagnostics-url="/spotify/player/diagnostics"', trace_player.data)

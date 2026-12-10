@@ -67,6 +67,15 @@ def register_spotify_routes(app):
     def spotify_playback_origin():
         return bool(spotify_oauth and request.is_secure and request.host_url.rstrip("/") == spotify_oauth.origin)
 
+    def tv_uses_relay():
+        return relay is not None and re.search(r"VIDAA|Hisense|HiSmartTV", request.user_agent.string, re.I) is not None
+
+    def tv_playback_redirect():
+        if tv_uses_relay() and not spotify_playback_origin():
+            path = request.full_path if request.query_string else request.path
+            return redirect(spotify_oauth.origin + path)
+        return None
+
     def relay_secret():
         secret = request.headers.get("X-Spotify-Receiver", "")
         return secret if re.fullmatch(r"[a-zA-Z0-9_-]{43}", secret) else ""
@@ -228,6 +237,8 @@ def register_spotify_routes(app):
 
     @app.get("/spotify/account")
     def spotify_account():
+        if upgrade := tv_playback_redirect():
+            return upgrade
         name, grant = spotify_identity()
         reconnect = request.args.get("reconnect") == "1"
         notice = ""
@@ -459,6 +470,8 @@ def register_spotify_routes(app):
 
     @app.get("/spotify")
     def spotify():
+        if upgrade := tv_playback_redirect():
+            return upgrade
         link = request.args.get("link", "").strip()
         search_query, search_kind = spotify_search_context()
         collection = request.args.get("collection")
@@ -501,7 +514,7 @@ def register_spotify_routes(app):
         name, grant = spotify_identity()
         full_playback = spotify_playback_origin() and grant and spotify_pairs.full_playback(grant)
         relay_ticket = (relay_ticket_signer.dumps({"browser": relay_browser(), "nonce": secrets.token_urlsafe(18)})
-                        if relay and full_playback and "vidaa" in request.user_agent.string.lower() else "")
+                        if full_playback and tv_uses_relay() else "")
         personal_shelves = ()
         discover, suggestions = None, ()
         browse_notice = ""
