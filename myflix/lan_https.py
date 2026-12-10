@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import ssl
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -252,6 +253,9 @@ class HTTPSServer:
         config.certfile = config.keyfile = "configured"
         config.accesslog = None
         config.wsgi_max_body_size = self.app.config["MAX_CONTENT_LENGTH"]
+        # The TV polls Spotify playback over one long HTTP/2 connection. Hypercorn's
+        # recycling after 1000 requests breaks that connection mid-song.
+        config.keep_alive_max_requests = sys.maxsize
 
         async def stopped():
             while not self.stopping.is_set():
