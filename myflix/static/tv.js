@@ -7,6 +7,15 @@
   var pointerFocus = false, pointerX = null, pointerY = null;
   var tvPage = document.getElementById('player') || /tv-browse/.test(document.body.className || '') || adminPage;
   var isTV = Boolean(tvPage && /VIDAA|Hisense|HiSmartTV|SmartTV|Smart-TV|HbbTV|Vewd/i.test(userAgent));
+  function keyCode(event) {
+    switch (event.key) {
+    case 'ArrowLeft': case 'Left': return 37;
+    case 'ArrowUp': case 'Up': return 38;
+    case 'ArrowRight': case 'Right': return 39;
+    case 'ArrowDown': case 'Down': return 40;
+    default: return event.keyCode || 0;
+    }
+  }
   function fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
   function enterFullscreen(target, onError) {
     if (fullscreenElement() || fullscreenPending) { return true; }
@@ -28,7 +37,7 @@
     if (result && result.catch) { result.catch(function () {}); }
     return true;
   }
-  window.MyFlixTV = {isTV: isTV, fullscreenElement: fullscreenElement, enterFullscreen: enterFullscreen, exitFullscreen: exitFullscreen};
+  window.MyFlixTV = {isTV: isTV, keyCode: keyCode, fullscreenElement: fullscreenElement, enterFullscreen: enterFullscreen, exitFullscreen: exitFullscreen};
   if (isTV) {
     document.body.classList.add('tv-remote');
     function enterFromInteraction(event) {
@@ -36,7 +45,7 @@
       // callback. Leave Back and the explicit fullscreen toggle under user control.
       var target = event.target || document.activeElement;
       while (target) { if (target.id === 'fullscreen') { return; } target = target.parentNode; }
-      if (event.type === 'keydown' && [13, 32, 37, 38, 39, 40, 179, 415].indexOf(event.keyCode) === -1) { return; }
+      if (event.type === 'keydown' && [13, 32, 37, 38, 39, 40, 179, 415].indexOf(keyCode(event)) === -1) { return; }
       enterFullscreen(document.getElementById('player-shell') || document.documentElement);
     }
     document.addEventListener('keydown', enterFromInteraction, true);
@@ -175,7 +184,7 @@
   document.addEventListener('keydown', function (event) {
     if (window.MyFlixNotifications && window.MyFlixNotifications.handleKey(event)) { return; }
     if (window.MyFlixLibrary && window.MyFlixLibrary.handleKey && window.MyFlixLibrary.handleKey(event)) { return; }
-    var code = event.keyCode, active = document.activeElement;
+    var code = keyCode(event), active = document.activeElement;
     // The player owns its controls and remote keys, including fullscreen.
     if (document.getElementById('player')) { return; }
     var back = code === 461 || code === 10009 || code === 8 || code === 27;
@@ -253,7 +262,10 @@
     }
     var items = controls();
     if (!items.length) { return; }
-    if (items.indexOf(active) === -1) { focus(items[0]); event.preventDefault(); return; }
+    if (items.indexOf(active) === -1) {
+      var firstCard = isTV && !adminPage && items.filter(function (el) { return el.hasAttribute('data-card'); })[0];
+      focus(firstCard || items[0]); event.preventDefault(); return;
+    }
     var rect = active.getBoundingClientRect();
     var x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     var best = null, score = Infinity;

@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const script = fs.readFileSync('myflix/static/spotify.js', 'utf8');
 const origin = 'https://open.spotify.com';
 
-function playerFixture(embedOnly = false, initial = {}) {
+function playerFixture(embedOnly = false, initial = {}, remote = false) {
   const elements = new Map();
   const listeners = {};
   const actions = [];
@@ -15,6 +15,8 @@ function playerFixture(embedOnly = false, initial = {}) {
   let playing = false;
   let focused;
   let embed;
+  let previewFrame;
+  let browseFocusRestored = false;
   const messages = [];
 
   function element(attributes = {}) {
@@ -53,7 +55,7 @@ function playerFixture(embedOnly = false, initial = {}) {
   elements.set('spotify-player-screen', screen);
   const embedWindow = {postMessage(message) { messages.push(message.command); }};
   elements.set('spotify-embed', {
-    cloneNode() { return {contentWindow: embedWindow}; },
+    cloneNode() { previewFrame = {contentWindow: embedWindow}; return previewFrame; },
     parentNode: {replaceChild(frame) { embed = frame.src; }}
   });
   const document = {
@@ -68,7 +70,7 @@ function playerFixture(embedOnly = false, initial = {}) {
   const window = {
     addEventListener(name, callback) { listeners[name] = callback; },
     clearTimeout() {},
-    setTimeout() {},
+    setTimeout(callback, delay) { if (delay === 0) { callback(); } },
     setInterval(callback) { tick = callback; },
     MyFlixSpotifyRelay(url, onState) {
       stateChanged = onState;
@@ -83,6 +85,12 @@ function playerFixture(embedOnly = false, initial = {}) {
       };
     }
   };
+  if (remote) {
+    window.MyFlixTV = {
+      isTV: true,
+      restoreBrowseFocus() { browseFocusRestored = true; }
+    };
+  }
   class XMLHttpRequest { open() {} send() {} }
   vm.runInNewContext(script, {window, document, XMLHttpRequest});
 
@@ -97,6 +105,12 @@ function playerFixture(embedOnly = false, initial = {}) {
     get embed() { return embed; },
     get hidden() { return screen.hidden; },
     get episodeFocused() { return focused === episode; },
+    get playbackFocused() { return focused === document.getElementById('spotify-playback'); },
+    get browseFocusRestored() { return browseFocusRestored; },
+    focusPreview() {
+      focused = document.activeElement = previewFrame;
+      listeners.blur();
+    },
     messages,
     state(position, repeat = 0) { stateChanged({paused: !playing, position, duration: 10000, repeat_mode: repeat}); },
     clock(position) { current = position; tick(); }
@@ -145,6 +159,14 @@ podcast.click('close');
 assert.equal(podcast.messages.at(-1), 'pause');
 assert.equal(podcast.hidden, true);
 assert.equal(podcast.episodeFocused, true);
+
+const signedOutPreview = playerFixture(true, {'data-saved-url': '/track/TRACK_ID/saved'}, true);
+signedOutPreview.select(0);
+signedOutPreview.focusPreview();
+assert(signedOutPreview.playbackFocused, 'Preview iframe cannot keep the remote focus');
+signedOutPreview.click('close');
+signedOutPreview.focusPreview();
+assert(signedOutPreview.browseFocusRestored, 'A hidden preview cannot keep focus off the shelves');
 
 const browseScript = fs.readFileSync('myflix/static/spotify-browse.js', 'utf8');
 const browseListeners = {};
