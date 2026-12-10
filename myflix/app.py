@@ -47,6 +47,7 @@ def create_app(config=None):
                       SPOTIFY_REDIRECT_URI=os.environ.get("SPOTIFY_REDIRECT_URI", ""),
                       SPOTIFY_LAN_CA_FILE=os.environ.get("SPOTIFY_LAN_CA_FILE", ""),
                       SPOTIFY_PI_RELAY=os.environ.get("SPOTIFY_PI_RELAY") == "1",
+                      SPOTIFY_RELAY_LOOPBACK_PORT=os.environ.get("SPOTIFY_RELAY_LOOPBACK_PORT", ""),
                       MAX_CONTENT_LENGTH=16 * 1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
     if config:

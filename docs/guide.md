@@ -363,6 +363,34 @@ On the TV, open **Spotify → account name or Sign in → Widevine test** to che
 
 For VIDAA browsers that lose Spotify audio during full playback, Raspberry Pi OS can run the Spotify receiver on the Pi and relay its audio to the fullscreen TV player. Install `chromium`, `libwidevinecdm0`, `pulseaudio`, `pulseaudio-utils`, `lame`, and `libnss3-tools`, set `SPOTIFY_PI_RELAY=1` and `SPOTIFY_LAN_CA_FILE` in `/etc/myflix.env`, and configure the HTTPS proxy to stream `/spotify/player/relay-audio/`. For lighttpd, include that prefix in the rule with `server.stream-response-body = 2`. Restart MyFlix and use the normal Spotify button on the TV. MyFlix remembers the TV’s Premium grant, starts one headless Chromium receiver alongside the bundled download engine, and keeps it ready between songs. MyFlix feeds small MP3 chunks to the TV’s native decoder through Media Source Extensions when supported. The TV can fall back to a direct MP3 stream. When a song ends, the fullscreen player continues with the next song on the current shelf or track list. Repeat replays the current song. Signing out releases the receiver.
 
+#### Spotify relay with Docker on ARM64
+
+The `spotify-relay` runtime includes Chromium, the Raspberry Pi Widevine package, and the audio tools. It runs the same receiver as Raspberry Pi OS. The host must allow unprivileged user namespaces for Chromium’s sandbox.
+
+1. Deploy the stack with HTTPS first. Copy Caddy’s public `root.crt` into the MyFlix data directory as `spotify-lan-ca.crt`. The MyFlix container user needs read access to that file.
+
+   ```sh
+   docker compose cp https:/data/caddy/pki/authorities/local/root.crt ./spotify-lan-ca.crt
+   chmod 644 ./spotify-lan-ca.crt
+   docker compose cp ./spotify-lan-ca.crt myflix:/var/lib/myflix/spotify-lan-ca.crt
+   ```
+
+2. Generate the ARM64 seccomp profile. It starts with Docker’s default filter and allows Chromium’s user, PID, and network namespace calls.
+
+   ```sh
+   python3 deploy/spotify_seccomp.py > spotify-seccomp.json
+   ```
+
+3. Add these values to `.env` or the Portainer stack environment, then rebuild and redeploy. For Portainer, put the JSON where the Portainer Compose process can read it and set `MYFLIX_SECCOMP_PROFILE` to that path.
+
+   ```dotenv
+   MYFLIX_DOCKER_RUNTIME=spotify-relay
+   MYFLIX_SECCOMP_PROFILE=./spotify-seccomp.json
+   SPOTIFY_PI_RELAY=1
+   ```
+
+   The receiver connects to the stack’s shared Caddy listener through loopback and keeps the configured HTTPS callback origin for certificate validation. Open the stack’s HTTPS address on VIDAA, sign in with Spotify Premium, and open the Spotify screen to warm the receiver.
+
 ## TV compatibility
 
 On VIDAA/Hisense TV user agents, MyFlix enables remote mode: page cursors are hidden and virtual-pointer movement does not reveal the playback overlay. A remote key or click requests fullscreen with `navigationUI: "hide"`; older WebKit fullscreen APIs are supported too. Fullscreen requests need a user gesture and can be rejected by firmware. Back and the fullscreen button still exit normally. Desktop cursor behavior is unchanged.

@@ -33,7 +33,8 @@ def register_spotify_routes(app):
     relay = None
     if spotify_oauth and app.config["SPOTIFY_PI_RELAY"]:
         candidate = SpotifyRelay(Path(database).parent, spotify_oauth.origin + "/spotify/player/receiver",
-                                 app.config["SPOTIFY_LAN_CA_FILE"], app.logger, spotify_pairs.full_playback)
+                                 app.config["SPOTIFY_LAN_CA_FILE"], app.logger, spotify_pairs.full_playback,
+                                 loopback_port=app.config["SPOTIFY_RELAY_LOOPBACK_PORT"])
         if candidate.available:
             relay = app.extensions["spotify_relay"] = candidate
             app.extensions["spotify_relay_grant"] = spotify_pairs.relay_grant

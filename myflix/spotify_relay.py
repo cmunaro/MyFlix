@@ -1,7 +1,9 @@
 """One warm Spotify receiver and one audio stream for the household TV."""
 
 import hmac
+import json
 import os
+import re
 import select
 import secrets
 import shutil
@@ -13,6 +15,30 @@ from array import array
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
+
+def register_widevine(profile, package=Path("/opt/WidevineCdm")):
+    """Point Chromium's profile at the distro Widevine package when needed."""
+    manifest = package / "manifest.json"
+    platform_files = package / "_platform_specific"
+    if not manifest.is_file() or not platform_files.is_dir():
+        return
+    components = profile.resolve() / "WidevineCdm"
+    hint = components / "latest-component-updated-widevine-cdm"
+    if hint.exists():
+        return
+    version = json.loads(manifest.read_text())["version"]
+    if not re.fullmatch(r"\d+(?:\.\d+)+", version):
+        raise ValueError("Invalid Widevine package version")
+    installed = components / version
+    installed.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for source in (manifest, platform_files):
+        target = installed / source.name
+        if not target.exists():
+            target.symlink_to(source.resolve())
+    with hint.open("x", encoding="utf-8") as output:
+        json.dump({"Path": str(installed)}, output)
 
 
 class RelayBusy(Exception):
@@ -40,9 +66,12 @@ class Playback:
 
 
 class SpotifyRelay:
-    def __init__(self, data, receiver_url, certificate, logger, valid_grant):
+    def __init__(self, data, receiver_url, certificate, logger, valid_grant, *, loopback_port=""):
         self.home = Path(data) / "spotify-relay"
         self.receiver_url = receiver_url
+        self.loopback_port = int(loopback_port) if loopback_port else None
+        if self.loopback_port is not None and not 1 <= self.loopback_port <= 65535:
+            raise ValueError("Invalid Spotify receiver loopback port")
         self.certificate = certificate
         self.logger = logger
         self.valid_grant = valid_grant
@@ -220,11 +249,19 @@ class SpotifyRelay:
             with self.lock:
                 playback.audio_env = env
                 self.lock.notify_all()
+            profile = self.home / "browser"
+            register_widevine(profile)
+            routing = []
+            if self.loopback_port:
+                # Connect to the local proxy while retaining the public HTTPS origin and certificate.
+                origin = urlsplit(self.receiver_url).netloc
+                routing.append(f"--host-resolver-rules=MAP {origin} 127.0.0.1:{self.loopback_port}")
             browser = subprocess.Popen([
                 self.tools["chromium"], "--headless=new", "--disable-gpu", "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check",
                 "--disable-background-networking",
-                "--autoplay-policy=no-user-gesture-required", f"--user-data-dir={self.home / 'browser'}",
+                "--autoplay-policy=no-user-gesture-required", f"--user-data-dir={profile}",
+                *routing,
                 self.receiver_url + "#" + playback.receiver,
             ], env=env, start_new_session=True)
             self.logger.info("Started the Spotify Pi receiver")
@@ -249,7 +286,7 @@ class SpotifyRelay:
                     raise RuntimeError("The Spotify receiver stopped reporting a ready device")
                 if browser.poll() is not None or pulse.poll() is not None:
                     raise RuntimeError("The Pi Spotify player exited")
-        except (OSError, RuntimeError, subprocess.SubprocessError):
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             self.logger.exception("Spotify relay failed to start or stopped unexpectedly")
         finally:
             playback.stopped.set()

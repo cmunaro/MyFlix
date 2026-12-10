@@ -13,6 +13,7 @@ from itsdangerous import URLSafeTimedSerializer
 from myflix.app import create_app
 from myflix.db import connect
 from myflix.spotify import SpotifyAuthError, _personal_shelves
+from myflix.spotify_relay import register_widevine
 
 
 class SpotifyTest(unittest.TestCase):
@@ -23,6 +24,21 @@ class SpotifyTest(unittest.TestCase):
         app = create_app({"TESTING": True, "DATABASE": self.database})
         self.client = app.test_client()
         self.client.get("/")
+
+    def test_receiver_registers_packaged_widevine_without_replacing_chromium_hint(self):
+        root = Path(self.database).parent
+        package = root / "packaged-widevine"
+        (package / "_platform_specific").mkdir(parents=True)
+        (package / "manifest.json").write_text('{"version":"4.10.2662.3"}')
+        profile = root / "browser"
+        register_widevine(profile, package)
+        hint = profile / "WidevineCdm" / "latest-component-updated-widevine-cdm"
+        installed = profile.resolve() / "WidevineCdm" / "4.10.2662.3"
+        self.assertEqual(json.loads(hint.read_text()), {"Path": str(installed)})
+        self.assertEqual((installed / "_platform_specific").resolve(), (package / "_platform_specific").resolve())
+        hint.write_text('{"Path":"existing-chromium-component"}')
+        register_widevine(profile, package)
+        self.assertEqual(json.loads(hint.read_text()), {"Path": "existing-chromium-component"})
 
     def test_spotify_home_suggests_catalog_radio_and_handles_missing_follow_permission(self):
         artist = {"id": "1Xyo4u8uXC1ZmMpatF05PJ", "name": "Example artist"}

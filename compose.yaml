@@ -1,9 +1,14 @@
 services:
   myflix:
-    build: .
+    build:
+      context: .
+      args:
+        MYFLIX_RUNTIME: "${MYFLIX_DOCKER_RUNTIME:-runtime}"
     pull_policy: build
     init: true
     user: "${MYFLIX_UID:-1000}:${MYFLIX_GID:-1000}"
+    security_opt:
+      - "seccomp=${MYFLIX_SECCOMP_PROFILE:-builtin}"
     restart: unless-stopped
     stop_grace_period: 20s
     ports:
@@ -15,6 +20,9 @@ services:
       MYFLIX_PUBLIC_URL: "https://${MYFLIX_HTTPS_HOST:-127.0.0.1}:${MYFLIX_HTTPS_PORT:-8443}"
       SPOTIFY_CLIENT_ID: "${SPOTIFY_CLIENT_ID:-}"
       SPOTIFY_REDIRECT_URI: "${SPOTIFY_REDIRECT_URI:-https://${MYFLIX_HTTPS_HOST:-127.0.0.1}:${MYFLIX_HTTPS_PORT:-8443}/spotify/callback}"
+      SPOTIFY_PI_RELAY: "${SPOTIFY_PI_RELAY:-0}"
+      SPOTIFY_LAN_CA_FILE: "${SPOTIFY_LAN_CA_FILE:-/var/lib/myflix/spotify-lan-ca.crt}"
+      SPOTIFY_RELAY_LOOPBACK_PORT: "8443"
     volumes:
       - "${MYFLIX_DATA_DIR:-data}:/var/lib/myflix"
       # Without a separate video directory, Compose deduplicates the data mount.
