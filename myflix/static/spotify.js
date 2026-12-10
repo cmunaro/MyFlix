@@ -1,7 +1,6 @@
 /* ES5: the Spotify iframe plays audio while MyFlix owns remote focus. */
 (function () {
   var origin = 'https://open.spotify.com';
-  var platform = window.MyFlixTV;
   var screen = document.getElementById('spotify-player-screen');
   var iframe = document.getElementById('spotify-embed');
   var button = document.getElementById('spotify-playback');
@@ -234,8 +233,7 @@
   });
   range.addEventListener('blur', function () { scrubbing = false; });
   range.addEventListener('keydown', function (event) {
-    var code = platform ? platform.keyCode(event) : event.keyCode;
-    if (code === 40 || code === 38) {
+    if (event.keyCode === 40 || event.keyCode === 38) {
       event.preventDefault();
       event.stopPropagation();
       button.focus();
@@ -450,17 +448,6 @@
 
   document.getElementById('spotify-close').addEventListener('click', closePlayer);
   window.MyFlixSpotifyPlayerBack = closePlayer;
-
-  if (platform && platform.isTV) {
-    // Older TV browsers can move focus into the preview frame despite tabindex=-1.
-    window.addEventListener('blur', function () {
-      window.setTimeout(function () {
-        if (document.activeElement !== iframe) { return; }
-        if (screen.hidden) { platform.restoreBrowseFocus(); }
-        else { button.focus(); }
-      }, 0);
-    });
-  }
 
   document.addEventListener('keydown', function (event) {
     if (!window.MyFlixTV || !window.MyFlixTV.isTV || event.keyCode !== 13 || event.defaultPrevented) { return; }

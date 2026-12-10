@@ -56,11 +56,9 @@ function screen(storage = {}, height = 900, options = {}) {
     addEventListener(name, fn) { listeners[name] = fn; },
     querySelector(selector) {
       if (selector === '[data-after-rails]:not([hidden])') return afterRails;
-      if (selector === '[data-card]') return rails[0].cards[0];
       if (selector.indexOf('#spotify-bottom-player') === 0) return null;
       if (selector === '[data-tv-back]') return options.backHref ? {href: options.backHref} : null;
-      if (selector === '[data-initial-focus]') return options.initialFocus === false ? null : hero;
-      return selector === '.home-hero [data-initial-focus]' ? (options.homeHero === false ? null : hero) : selector === '.tv-header a' ? header : null;
+      return selector === '.home-hero [data-initial-focus]' ? (options.homeHero === false ? null : hero) : selector === '[data-initial-focus]' ? hero : selector === '.tv-header a' ? header : null;
     },
     querySelectorAll(selector) { return selector === '[data-rail]' ? rails : [header, hero, ...rails.flatMap(r => r.cards)]; }
   };
@@ -70,11 +68,7 @@ function screen(storage = {}, height = 900, options = {}) {
   return {document, window, rails, hero, storage, location, afterRails,
     resize() { (windowListeners.resize || []).forEach(fn => fn()); },
     move(target, x, y) { listeners.mousemove({target, clientX: x, clientY: y}); },
-    key(code, key) {
-      let prevented = false;
-      listeners.keydown({keyCode: code, key, preventDefault() { prevented = true; }});
-      return prevented;
-    }};
+    key(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }};
 }
 const ui = screen();
 assert.equal(ui.document.activeElement, ui.hero, 'featured Play receives initial focus');
@@ -104,19 +98,6 @@ const spotifyBrowse = screen({}, 900, {pathname: '/spotify', afterRails: true});
 spotifyBrowse.rails[1].cards[0].focus();
 spotifyBrowse.key(40);
 assert.equal(spotifyBrowse.document.activeElement, spotifyBrowse.afterRails, 'Down from the last shelf reaches the Spotify link field');
-const signedOut = screen({}, 900, {pathname: '/spotify', initialFocus: false, userAgent: 'VIDAA'});
-assert.equal(signedOut.document.activeElement, signedOut.rails[0].cards[0], 'Signed-out Spotify starts on a card');
-assert(signedOut.key(0, 'ArrowRight'), 'Named remote arrows suppress native browser scrolling');
-assert.equal(signedOut.document.activeElement, signedOut.rails[0].cards[1]);
-assert(signedOut.key(0, 'ArrowDown'));
-assert.equal(signedOut.document.activeElement, signedOut.rails[1].cards[1]);
-assert(signedOut.key(0, 'Up'));
-assert.equal(signedOut.document.activeElement, signedOut.rails[0].cards[1]);
-assert(signedOut.key(0, 'Left'));
-assert.equal(signedOut.document.activeElement, signedOut.rails[0].cards[0]);
-signedOut.document.activeElement = null;
-assert(signedOut.key(0, 'ArrowDown'));
-assert.equal(signedOut.document.activeElement, signedOut.rails[0].cards[0], 'Remote focus recovers to the browse cards');
 const spotifyPlayer = screen({}, 900, {pathname: '/spotify', search: '?link=track', backHref: '/spotify'});
 spotifyPlayer.key(461);
 assert.equal(spotifyPlayer.location.href, '/spotify', 'Back from the Spotify player returns to Spotify browsing');

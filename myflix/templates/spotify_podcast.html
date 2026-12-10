@@ -2,7 +2,7 @@
 {% block title %}{{ title or 'Podcast' }} · MyFlix{% endblock %}
 {% block scripts %}
 {% if episodes or more %}<script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='preview-remote-focus') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify.js', v='player-start-request') }}" defer></script>
 {% endblock %}
 {% block content %}
 {% from 'spotify_podcast_episode_rows.html' import episode_rows with context %}

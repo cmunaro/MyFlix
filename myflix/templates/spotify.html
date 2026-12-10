@@ -7,7 +7,7 @@
 {% if relay_ticket %}<script src="{{ url_for('static', filename='spotify-relay-media.js', v='relay-stream-recovery') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-relay.js', v='relay-stream-recovery') }}" defer></script>
 {% elif full_playback %}<script src="{{ url_for('static', filename='spotify-full.js', v='auto-next-track') }}" defer></script>{% endif %}
-<script src="{{ url_for('static', filename='spotify.js', v='preview-remote-focus') }}" defer></script>
+<script src="{{ url_for('static', filename='spotify.js', v='player-start-request') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-home.js', v='bottom-player') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-artist.js', v='shared-list-pages') }}" defer></script>
 <script src="{{ url_for('static', filename='spotify-browse.js', v='playlist-direct-play') }}" defer></script>
@@ -212,7 +212,7 @@
     </div>
     <p id="spotify-status" role="status"></p>
   </div>
-  <iframe id="spotify-embed" title="Spotify playback engine" width="456" height="152" tabindex="-1" aria-hidden="true" inert allow="autoplay; encrypted-media"></iframe>
+  <iframe id="spotify-embed" title="Spotify playback engine" width="456" height="152" tabindex="-1" aria-hidden="true" allow="autoplay; encrypted-media"></iframe>
   {% if relay_ticket %}<audio id="spotify-relay-audio" preload="none"></audio>{% endif %}
 </section>
 {% endblock %}
