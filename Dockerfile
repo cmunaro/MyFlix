@@ -43,7 +43,7 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 1000:1000
-EXPOSE 8090
+EXPOSE 8090 8443
 HEALTHCHECK --interval=10s --timeout=4s --start-period=130s \
     CMD ["python", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8090/health', timeout=2).close()"]
 CMD ["sh", "-c", "umask 077; exec python -m myflix"]

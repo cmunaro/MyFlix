@@ -87,7 +87,7 @@ class SpotifyRelay:
         return all(self.tools.values()) and bool(
             self.certificate and (self.loopback_port or Path(self.certificate).is_file()))
 
-    def _wait_for_proxy(self, stopped):
+    def _wait_for_https(self, stopped):
         deadline = time.monotonic() + 150
         while not stopped.is_set() and time.monotonic() < deadline:
             if Path(self.certificate).is_file():
@@ -99,7 +99,7 @@ class SpotifyRelay:
             stopped.wait(1)
         if stopped.is_set():
             return False
-        raise TimeoutError("The local Spotify HTTPS proxy did not become ready")
+        raise TimeoutError("The local Spotify HTTPS listener did not become ready")
 
     def warm(self, grant):
         with self.lock:
@@ -240,7 +240,7 @@ class SpotifyRelay:
     def _run(self, playback):
         pulse = browser = runtime = None
         try:
-            if self.loopback_port and not self._wait_for_proxy(playback.stopped):
+            if self.loopback_port and not self._wait_for_https(playback.stopped):
                 return
             self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
             runtime = tempfile.TemporaryDirectory(prefix="myflix-spotify-")
@@ -273,7 +273,7 @@ class SpotifyRelay:
             register_widevine(profile)
             routing = []
             if self.loopback_port:
-                # Connect to the local proxy while retaining the public HTTPS origin and certificate.
+                # Connect locally while retaining the public HTTPS origin and certificate.
                 origin = urlsplit(self.receiver_url).netloc
                 routing.append(f"--host-resolver-rules=MAP {origin} 127.0.0.1:{self.loopback_port}")
             browser = subprocess.Popen([

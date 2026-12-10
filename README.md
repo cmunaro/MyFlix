@@ -60,7 +60,7 @@ Run this from the project directory.
 docker compose up
 ```
 
-The startup log shows the HTTPS URL. By default, open `https://127.0.0.1:8443` on the Docker host after trusting the generated local CA. For TV playback over HTTP, open `http://<server-LAN-IP>:8090`. Docker creates the data and TLS volumes automatically. If you already built an older Compose image, run `docker compose up --build` once to refresh it. [LAN HTTPS, Spotify sign-in, and media drives](docs/guide.md#docker-compose)
+The startup log shows the HTTPS URL. By default, open `https://127.0.0.1:8443` on the Docker host after trusting the generated local CA. For TV playback over HTTP, open `http://<server-LAN-IP>:8090`. Docker creates a data volume for MyFlix and its certificates. If you used the previous Compose stack, run `docker compose up --build --remove-orphans` and trust the new MyFlix CA. [LAN HTTPS, Spotify sign-in, and media drives](docs/guide.md#docker-compose)
 
 To use your own folders, set `MYFLIX_DATA_DIR` and `MYFLIX_VIDEO_DIR` in the Portainer stack or in Compose's `.env`. [Storage directory setup](docs/guide.md#storage-directories-in-portainer)
 
@@ -69,7 +69,7 @@ For Portainer Community or Business Edition, deploy directly from Git on a Docke
 <details>
 <summary><strong>Run from source with mise</strong></summary>
 
-Install mise and Caddy, then run these commands from the project root. [mise installation](https://mise.jdx.dev/) · [Caddy installation](https://caddyserver.com/docs/install)
+Install mise, then run these commands from the project root. [mise installation](https://mise.jdx.dev/)
 
 ```sh
 git clone https://github.com/cmunaro/MyFlix.git

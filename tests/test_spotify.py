@@ -50,14 +50,14 @@ class SpotifyTest(unittest.TestCase):
         self.assertTrue(relay.available)
         stopped = Event()
 
-        def connect_proxy(address, *, timeout):
+        def connect_https(address, *, timeout):
             self.assertTrue(ca.is_file())
             self.assertEqual(address, ("127.0.0.1", 8443))
             return nullcontext()
 
         with patch.object(stopped, "wait", side_effect=lambda _: ca.touch()) as wait, \
-                patch("myflix.spotify_relay.socket.create_connection", side_effect=connect_proxy) as connect:
-            self.assertTrue(relay._wait_for_proxy(stopped))
+                patch("myflix.spotify_relay.socket.create_connection", side_effect=connect_https) as connect:
+            self.assertTrue(relay._wait_for_https(stopped))
         wait.assert_called_once()
         connect.assert_called_once()
 
