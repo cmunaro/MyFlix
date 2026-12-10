@@ -826,7 +826,32 @@ def _recent_cards(token, history, playlist_cards, followed_cards):
         if isinstance(artists, list):
             for artist in _personal_cards(artists):
                 recent.setdefault(("artist", artist[1]), followed_cards.get(artist[1], ("artist", *artist)))
-    return tuple(recent.values()), extra_playlists
+    artwork = _artist_artwork(token, [card[2] for card in recent.values() if card[0] == "artist" and not card[3]])
+    return tuple((*card[:3], artwork[card[2]]) if card[2] in artwork else card
+                 for card in recent.values()), extra_playlists
+
+
+_ARTIST_ARTWORK = {}
+
+
+def _artist_artwork(token, identities):
+    # Recently played tracks name simplified artists, which carry no images.
+    # Development Mode apps may only read artists one at a time, so remember them.
+    found = {}
+    for identity in identities[:20]:
+        if identity not in _ARTIST_ARTWORK:
+            try:
+                profile = _spotify_json("api.spotify.com", f"/v1/artists/{identity}", token=token)
+            except SpotifyAuthError as error:
+                if error.status == 401:
+                    raise
+                logging.getLogger(__name__).info("Spotify artist artwork returned %s", error.status)
+                break
+            if len(_ARTIST_ARTWORK) >= 1000:
+                _ARTIST_ARTWORK.clear()
+            _ARTIST_ARTWORK[identity] = _artwork_url(profile.get("images"))
+        found[identity] = _ARTIST_ARTWORK[identity]
+    return found
 
 
 def _discover_weekly_card(items):

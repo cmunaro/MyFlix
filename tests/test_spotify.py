@@ -72,12 +72,19 @@ class SpotifyTest(unittest.TestCase):
             {"id": "37i9dQZF1E000000000004", "name": "Example artist fan Radio", "owner": {"id": "fan"}},
             {"id": "37i9dQZF1E000000000005", "name": "Other artist Radio", "owner": {"id": "spotify"}},
         ]}}
-        with patch("myflix.spotify._spotify_json", side_effect=[
-                history, {"items": []}, SpotifyAuthError(403), radio]) as upstream:
-            shelves, _, _, unavailable = _personal_shelves("test-token")
+        photo = {"images": [{"url": "https://i.scdn.co/image/artist-photo"}]}
+        with patch.dict("myflix.spotify._ARTIST_ARTWORK", clear=True), patch("myflix.spotify._spotify_json", side_effect=[
+                history, {"items": []}, SpotifyAuthError(403), photo, radio]) as upstream:
+            shelves, _, picks, unavailable = _personal_shelves("test-token")
+            self.assertEqual(upstream.call_args_list[3].args[1], f"/v1/artists/{artist['id']}")
+            with patch("myflix.spotify._spotify_json", side_effect=[
+                    history, {"items": []}, SpotifyAuthError(403), radio]):
+                self.assertEqual(_personal_shelves("test-token")[0], shelves)
         self.assertFalse(unavailable)
         by_title = {shelf.title: shelf for shelf in shelves}
-        self.assertEqual(by_title["Recently played"].cards, (("artist", artist["name"], artist["id"], ""),))
+        recent = (("artist", artist["name"], artist["id"], "https://i.scdn.co/image/artist-photo"),)
+        self.assertEqual(by_title["Recently played"].cards, recent)
+        self.assertEqual(picks, recent)
         stations = by_title["Suggested stations"].cards
         self.assertEqual([station[1] for station in stations], ["Example artist Radio"])
         self.assertTrue(by_title["Following artists"].reconnect)
@@ -246,8 +253,9 @@ class SpotifyTest(unittest.TestCase):
             None,
         ]}
         followed = {"artists": {"items": [{"id": "2VLfBEZfL67RklNmIv4kKu", "name": "A followed artist"}]}}
-        with patch("myflix.spotify._spotify_json", side_effect=[
-                {"access_token": "renewed-token", "expires_in": 3600}, recently_played, playlists, followed]) as upstream:
+        with patch.dict("myflix.spotify._ARTIST_ARTWORK", clear=True), patch("myflix.spotify._spotify_json", side_effect=[
+                {"access_token": "renewed-token", "expires_in": 3600}, recently_played, playlists, followed,
+                {"images": [{"url": "https://i.scdn.co/image/recent-artist"}]}]) as upstream:
             home = tv.get("/spotify")
             self.assertIn(b'aria-label="Spotify account for Example listener"', home.data)
             self.assertIn(b'data-rail aria-label="Recently played"', home.data)
@@ -285,6 +293,7 @@ class SpotifyTest(unittest.TestCase):
             })
             self.assertIn(b'data-start-embed="https://open.spotify.com/embed/playlist/37i9dQZF1E000000000002?', player.data)
             self.assertIn(b'https://mosaic.scdn.co/image/private-cover', home.data)
+            self.assertIn(b'https://i.scdn.co/image/recent-artist', picks)
             self.assertNotIn(b"renewed-token", home.data)
             self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
             self.assertIn(b"A personal playlist", phone.get("/spotify").data)
@@ -312,7 +321,7 @@ class SpotifyTest(unittest.TestCase):
             self.assertNotIn(b"Recently played artist", imported)
             self.assertIn(b"Captured mix", phone.get("/spotify").data)
             snapshot_path.unlink()
-        self.assertEqual(upstream.call_count, 4)
+        self.assertEqual(upstream.call_count, 5)
         self.assertEqual(upstream.call_args_list[0].kwargs["form"]["refresh_token"], "private-refresh")
         self.assertEqual(upstream.call_args_list[1].kwargs["token"], "renewed-token")
 
