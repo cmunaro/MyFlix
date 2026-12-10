@@ -741,8 +741,8 @@ def _personal_shelves(token):
         SpotifyShelf("Recently played", recent, "Play a playlist or artist in Spotify to see it here."),
         SpotifyShelf("Made for you", tuple(made_for_you or mixes),
                      "Save a Spotify recommendation like Discover Weekly or Release Radar to see it here."),
-        SpotifyShelf("Your favourite mixes", tuple(mixes), "Save a Spotify Mix to see it here."),
-        SpotifyShelf("Suggested stations", tuple(stations), "Open or save a Spotify Radio playlist to see it here."),
+        SpotifyShelf("Your favourite mixes", tuple(mixes)),
+        SpotifyShelf("Suggested stations", tuple(stations)),
         SpotifyShelf("Following artists", tuple(followed_cards.values()),
                      "Reconnect to share the artists you follow." if follow_permission else
                      "Spotify couldn’t load followed artists." if follow_error else "Follow artists in Spotify to see them here.",

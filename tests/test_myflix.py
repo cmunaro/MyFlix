@@ -262,6 +262,13 @@ class MyFlixTest(unittest.TestCase):
             self.assertNotIn(b"renewed-token", home.data)
             self.assertEqual(tv.get("/spotify?category=playlist").data.count(b"Recently listened song"), 0)
             self.assertNotIn(b"A personal playlist", phone.get("/spotify").data)
+            with patch("myflix.spotify._spotify_json", side_effect=[
+                    {"items": []}, {"items": []}, {"artists": {"items": []}}]):
+                empty_home = _personal_shelves("test-token")
+            with patch("myflix.spotify.SpotifyAccounts.home", return_value=empty_home):
+                empty_page = tv.get("/spotify").data
+            self.assertNotIn(b"Your favourite mixes", empty_page)
+            self.assertNotIn(b"Suggested stations", empty_page)
             snapshot_path = Path(self.database).with_name("spotify-home.json")
             snapshot_path.write_text(json.dumps({
                 "quick_picks": [{"title": "Captured album", "link": "https://open.spotify.com/album/" + "A" * 22}],

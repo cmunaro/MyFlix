@@ -69,7 +69,7 @@ For Portainer Community or Business Edition, deploy directly from Git on a Docke
 <details>
 <summary><strong>Run from source with mise</strong></summary>
 
-Install mise, then run these commands from the project root. [mise installation](https://mise.jdx.dev/)
+Install mise and Caddy, then run these commands from the project root. [mise installation](https://mise.jdx.dev/) · [Caddy installation](https://caddyserver.com/docs/install)
 
 ```sh
 git clone https://github.com/cmunaro/MyFlix.git
@@ -80,7 +80,7 @@ mise run setup
 mise run dev
 ```
 
-Open `http://localhost:8090` to watch and `http://localhost:8090/admin` to manage the library. Setup fetches the pinned VibraVid source and installs the locked Python dependencies. [Local setup](docs/guide.md#run-locally)
+Open `https://127.0.0.1:8443` after trusting the local CA, or use `http://localhost:8090` for HTTP. Set `MYFLIX_HTTPS_HOST` in `.env` to use your LAN address for HTTPS. Setup fetches the pinned VibraVid source and installs the locked Python dependencies. [Local setup](docs/guide.md#run-locally)
 
 </details>
 

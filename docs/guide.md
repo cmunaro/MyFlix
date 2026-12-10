@@ -8,7 +8,7 @@ A small household video library for a Raspberry Pi and a VIDAA TV browser. One M
 
 ## Run locally
 
-Install [mise](https://mise.jdx.dev/), then from this directory:
+Install [mise](https://mise.jdx.dev/) and [Caddy](https://caddyserver.com/docs/install), then from this directory:
 
 ```sh
 mise trust
@@ -17,7 +17,7 @@ mise run setup
 mise run dev
 ```
 
-Open `http://localhost:8090` for watching and `http://localhost:8090/admin` for management. On the TV, open `http://<server-LAN-IP>:8090` and bookmark it. Downloads are ready from the admin page after startup. A default library is created under the data directory; choose another **existing absolute video folder** in admin to use your media drive. MyFlix manages the download engine automatically.
+`mise run dev` starts MyFlix on HTTP port 8090 and Caddy on HTTPS port 8443. Open `https://127.0.0.1:8443` after trusting the public CA at `data/dev-https/caddy/pki/authorities/local/root.crt`, or use `http://localhost:8090` for HTTP. For LAN HTTPS, set `MYFLIX_HTTPS_HOST` in `.env` to the server's LAN address and use that address in the URL. On the TV, you can also open `http://<server-LAN-IP>:8090`. Downloads are ready from the admin page after startup. A default library is created under the data directory. Choose another **existing absolute video folder** in admin to use your media drive. MyFlix manages the download engine automatically.
 
 Python and uv are pinned in `mise.toml`; `.python-version` keeps uv aligned with mise. `uv.lock` locks all Python dependencies, including VibraVid and Django. The exact engine Git revision is pinned in `pyproject.toml`; setup fetches that checkout into the ignored `.vibravid/` directory before installing dependencies. Git and network access are required during setup. Mise supplies Python; uv is configured not to download a different interpreter.
 
@@ -79,9 +79,11 @@ With either Compose or Portainer, `SPOTIFY_REDIRECT_URI` can be omitted. Compose
 
 ### Spotify on Raspberry Pi or from source
 
-MyFlix serves HTTP on port 8090. Run an HTTPS reverse proxy on the same host and point it at `127.0.0.1:8090`. Install `qrencode` for the sign-in image. If you also need a reverse proxy, this example uses Caddy. On Raspberry Pi OS or Debian, you can install both with `sudo apt install qrencode caddy`. On other systems, install them through your package manager. [Caddy installation](https://caddyserver.com/docs/install)
+Install `qrencode` for the sign-in image. On Raspberry Pi OS or Debian, install it with `sudo apt install qrencode`. On other systems, use your package manager.
 
-Put these settings in `/etc/myflix.env` for the Raspberry Pi service, or in `.env` in the project directory for a source install.
+**Source install.** Add `MYFLIX_HTTPS_HOST` and `SPOTIFY_CLIENT_ID` to `.env`, then run `mise run dev`. Register `https://<MYFLIX_HTTPS_HOST>:8443/spotify/callback` in the Spotify dashboard. Set `SPOTIFY_REDIRECT_URI` in `.env` if you need to supply a different registered callback. Use the CA from [local setup](#run-locally), then continue with [trusting the certificate and pairing](#trust-the-certificate-and-pair).
+
+**Raspberry Pi systemd service.** MyFlix serves HTTP on port 8090. Run an HTTPS reverse proxy on the same host and point it at `127.0.0.1:8090`. If you need a reverse proxy, use the Caddy example below. On Raspberry Pi OS or Debian, install it with `sudo apt install caddy`. Put these settings in `/etc/myflix.env`.
 
 ```dotenv
 MYFLIX_HOST=127.0.0.1
@@ -90,14 +92,7 @@ SPOTIFY_CLIENT_ID=your_client_id
 SPOTIFY_REDIRECT_URI=https://192.168.1.116:8443/spotify/callback
 ```
 
-For systemd, apply them with `sudo systemctl restart myflix`. From source, open a shell in the project directory and run:
-
-```sh
-set -a
-. ./.env
-set +a
-mise run dev
-```
+Apply the settings with `sudo systemctl restart myflix`.
 
 For a fresh Caddy installation, use this complete `Caddyfile` and substitute your LAN address:
 

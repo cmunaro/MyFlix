@@ -10,7 +10,27 @@ UV_PYTHON_DOWNLOADS = "never"
 run = "python scripts/setup.py"
 
 [tasks.dev]
-run = "uv run --frozen python -m myflix"
+env._.file = ".env"
+run = [
+  "command -v caddy >/dev/null || { echo 'Install Caddy to run MyFlix over HTTPS.' >&2; exit 1; }",
+  { parallel = [
+    '''
+    origin="https://${MYFLIX_HTTPS_HOST:-127.0.0.1}:8443"
+    export MYFLIX_PUBLIC_URL="${MYFLIX_PUBLIC_URL:-$origin}"
+    if [ -n "${SPOTIFY_CLIENT_ID:-}" ] && [ -n "${MYFLIX_HTTPS_HOST:-}" ]; then
+      export SPOTIFY_REDIRECT_URI="${SPOTIFY_REDIRECT_URI:-$origin/spotify/callback}"
+    fi
+    exec uv run --frozen python -m myflix
+    ''',
+    '''
+    storage="${MYFLIX_DATA:-data}/dev-https"
+    mkdir -p "$storage" && storage="$(cd "$storage" && pwd)" || exit 1
+    export XDG_DATA_HOME="$storage" XDG_CONFIG_HOME="$storage"
+    export MYFLIX_CADDY_PROFILE=dev_https_only
+    exec caddy run --config deploy/Caddyfile --adapter caddyfile
+    ''',
+  ] },
+]
 
 [tasks.test]
 run = "uv run --frozen python -m unittest discover -s tests -v"
