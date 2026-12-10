@@ -12,6 +12,17 @@ FEEDS = {
 }
 
 
+def image_url(raw, base, types):
+    images = raw.get("images") if isinstance(raw.get("images"), list) else []
+    for kind in types:
+        for row in images:
+            filename = row.get("filename") if isinstance(row, dict) else None
+            if (isinstance(row, dict) and row.get("type") == kind and isinstance(filename, str)
+                    and re.fullmatch(r"[A-Za-z0-9_-]{1,150}\.(?:jpg|jpeg|png|webp)", filename)):
+                return base.replace("https://", "https://cdn.", 1) + "/images/" + filename
+    return None
+
+
 def normalize(raw, base):
     if not isinstance(raw, dict):
         return None
@@ -23,16 +34,9 @@ def normalize(raw, base):
     translations = raw.get("translations") if isinstance(raw.get("translations"), list) else []
     translated = {row.get("key"): row.get("value") for row in translations
                   if isinstance(row, dict) and row.get("locale") == "it" and isinstance(row.get("value"), str)}
-    images = raw.get("images") if isinstance(raw.get("images"), list) else []
 
     def image(types):
-        for kind in types:
-            for row in images:
-                filename = row.get("filename") if isinstance(row, dict) else None
-                if (isinstance(row, dict) and row.get("type") == kind and isinstance(filename, str)
-                        and re.fullmatch(r"[A-Za-z0-9_-]{1,150}\.(?:jpg|jpeg|png|webp)", filename)):
-                    return base.replace("https://", "https://cdn.", 1) + "/images/" + filename
-        return None
+        return image_url(raw, base, types)
 
     trailers = raw.get("trailers") if isinstance(raw.get("trailers"), list) else []
     trailer = next((row["youtube_id"] for row in trailers

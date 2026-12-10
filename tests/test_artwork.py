@@ -72,7 +72,7 @@ class ArtworkTest(unittest.TestCase):
             client = self.app.test_client()
             home = client.get("/")
             self.assertEqual(home.status_code, 200)
-            self.assertNotIn(b'class="hero-image"', home.data)
+            self.assertIn(f'class="hero-image" src="/art/{self.episodes[-1]["id"]}/poster"'.encode(), home.data)
             self.assertIn(b'/poster" alt="" loading="lazy"', home.data)
             (self.library / "Show" / "fanart.jpg").write_bytes(JPEG)
             self.assertIn(f'class="hero-image" src="/art/{self.episodes[-1]["id"]}/backdrop"'.encode(), client.get("/").data)
@@ -98,6 +98,33 @@ class ArtworkTest(unittest.TestCase):
             with connect(self.database) as db:
                 db.execute("UPDATE settings SET value=? WHERE key='videos_path'", (str(self.base / "other"),))
             self.assertEqual(client.get(f'/art/{self.episodes[0]["id"]}/poster').status_code, 404)
+
+    def test_provider_backdrop_cached_for_library_titles_with_daily_retry(self):
+        with connect(self.database) as db:
+            db.execute("INSERT INTO title_metadata VALUES('show',?,'{}',0)",
+                       (json.dumps({"backdrop": "https://cdn.example.com/show-background.webp"}),))
+            for episode in self.episodes:
+                db.execute("INSERT INTO media_metadata VALUES(?,'show','',NULL,0)", (episode["id"],))
+        wide = Image.new("RGB", (2400, 1350), "blue")
+        output = io.BytesIO()
+        wide.save(output, "JPEG")
+        with patch.object(self.cache, "read", side_effect=lambda url, limit: output.getvalue() if "background" in url else JPEG) as read:
+            self.cache.update(self.stop)
+            self.assertIn(("https://cdn.example.com/show-background.webp", 5 * 1024 * 1024), [call.args for call in read.call_args_list])
+        backdrop = self.cache.path(self.episodes[0], "backdrop")
+        self.assertEqual(backdrop.name, identity(self.episodes[0])[0] + "-backdrop.jpg")
+        with Image.open(backdrop) as image:
+            self.assertEqual(image.size, (1920, 1080))
+        self.assertIsNone(self.cache.path(self.film, "backdrop"))
+        self.assertIn(f'class="hero-image" src="/art/{self.episodes[-1]["id"]}/backdrop"'.encode(),
+                      self.app.test_client().get("/").data)
+        backdrop.unlink()
+        with patch.object(self.cache, "read", side_effect=ArtworkError("Provider artwork is unavailable.")) as read:
+            self.cache.update(self.stop)
+            self.cache.update(self.stop)
+            self.assertEqual(read.call_count, 1)
+        with connect(self.database) as db:
+            self.assertIsNone(settings(db).get("artwork_retry_at"))
 
     def test_local_artwork_preserved_and_cache_confined(self):
         for kind, suffix in (("poster", "poster"), ("backdrop", "fanart")):

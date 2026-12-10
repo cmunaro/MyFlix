@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 from .db import connect
-from .artwork import ArtworkError
+from .artwork import BACKDROP_SIZE, ArtworkError
 from .streamingcommunity import FEEDS as SC_FEEDS
 
 
@@ -18,7 +18,6 @@ FEEDS = {
     "upcoming_tv": ("calendar/v2/tv.json", 21600, "tv"),
 }
 ALL_FEEDS = {**FEEDS, **{name: (name, 86400, "") for name in SC_FEEDS}}
-BACKDROP_SIZE = (1920, 1080)
 
 
 class NoRedirect(HTTPRedirectHandler):

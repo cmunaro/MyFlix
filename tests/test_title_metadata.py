@@ -1,4 +1,5 @@
 import json
+import sys
 import os
 import tempfile
 import threading
@@ -40,6 +41,19 @@ class ProviderMetadataTest(unittest.TestCase):
         self.assertEqual(details["synopsis"], "A series")
         self.assertEqual(details["seasons"]["1"]["episodes"]["2"]["synopsis"], "An unexpected visitor")
         self.assertNotIn("99", details["seasons"])
+
+    def test_streamingcommunity_background_becomes_backdrop(self):
+        for images, expected in (([{"type": "poster", "filename": "p.webp"}, {"type": "background", "filename": "bg.webp"}],
+                                   "https://cdn.streamingcommunity.example/images/bg.webp"),
+                                  ([{"type": "background", "filename": "../private.webp"}], "")):
+            scraper = SimpleNamespace(title_info={"plot": "A series", "images": images}, collect_info_title=Mock(),
+                                      seasons_manager=SimpleNamespace(seasons=[]))
+            module = SimpleNamespace(GetSerieInfo=Mock(return_value=scraper))
+            media = SimpleNamespace(raw_data={}, year=None, is_movie=False, provider_language="it",
+                                    id=1, slug="show", name="Show")
+            api = SimpleNamespace(site_name="streamingcommunity", base_url="https://streamingcommunity.example/")
+            with patch.dict(sys.modules, {"VibraVid.services.streamingcommunity.scrapper": module}):
+                self.assertEqual(provider_metadata(api, media, [])["backdrop"], expected)
 
     def test_provider_episode_mapping_retains_raw_descriptions(self):
         season = SimpleNamespace(number=1, name="One")
@@ -155,6 +169,25 @@ class TitleMetadataTest(unittest.TestCase):
         with connect(self.database) as db:
             db.execute("UPDATE settings SET value=? WHERE key='videos_path'", (str(self.base / "other"),))
         self.assertEqual(client.get(f'/title/{film["id"]}').status_code, 404)
+
+    def test_titles_saved_before_backdrops_refresh_once(self):
+        self.cache.update(self.stop)
+        with connect(self.database) as db:
+            rows = db.execute("SELECT key,details FROM title_metadata").fetchall()
+            self.assertTrue(all(json.loads(row["details"])["backdrop"] == "" for row in rows))
+            for row in rows:
+                details = json.loads(row["details"])
+                del details["backdrop"]
+                db.execute("UPDATE title_metadata SET details=? WHERE key=?", (json.dumps(details), row["key"]))
+        response = self.response
+        self.engine.call.side_effect = lambda action, body: {"details": dict(
+            response(action, body)["details"], backdrop="https://cdn.example.com/background.webp")}
+        self.cache.update(self.stop)
+        self.assertEqual(self.engine.call.call_count, 4)
+        self.cache.update(self.stop)
+        self.assertEqual(self.engine.call.call_count, 4)
+        self.assertEqual({item["metadata"]["backdrop"] for item in self.cache.decorate(self.items())},
+                         {"https://cdn.example.com/background.webp"})
 
     def test_provider_failure_keeps_cached_details_and_backs_off(self):
         self.cache.update(self.stop)

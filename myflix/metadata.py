@@ -131,11 +131,14 @@ class MetadataCache:
             source = self.source(db, item, cached)
         seasons = sorted({row["season"] for row in items if row["series"] and row["season"] is not None})
         # New seasons bypass the normal refresh interval.
-        missing = any(number not in details.get("checked_seasons", []) for number in seasons)
+        # Titles saved before provider backdrops existed refresh once.
+        missing = (any(number not in details.get("checked_seasons", []) for number in seasons)
+                   or "backdrop" not in details)
         source_changed = cached and source != json.loads(cached["source"])
         if cached and cached["retry_at"] > now and not missing and not source_changed:
             return key
         details["checked_seasons"] = seasons
+        details.setdefault("backdrop", "")
         try:
             if not source:
                 results = self.engine.call("search", {"query": title, "site": "__all__"}).get("results", [])
@@ -157,7 +160,7 @@ class MetadataCache:
                 if not isinstance(fresh, dict):
                     raise VibraVidError("Invalid title metadata response")
                 # Keep previously fetched nonempty fields if a provider becomes sparse.
-                for field in ("synopsis", "genres", "cast", "year"):
+                for field in ("synopsis", "genres", "cast", "year", "backdrop"):
                     if fresh.get(field):
                         details[field] = fresh[field]
                 for number, season in fresh.get("seasons", {}).items():

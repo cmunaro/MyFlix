@@ -21,6 +21,8 @@ from .catalog import media_path
 from .db import connect, settings
 from .vibravid import VibraVidError
 
+BACKDROP_SIZE = (1920, 1080)
+
 
 def local_artwork(item, kind):
     video = Path(item["path"])
@@ -63,15 +65,15 @@ class ArtworkCache:
         self.engine = engine
         self.directory = Path(database).resolve().parent / "artwork"
 
-    def cached(self, key):
+    def cached(self, key, kind="poster"):
         try:
-            return media_path(self.directory, f"{key}-poster.jpg")
+            return media_path(self.directory, f"{key}-{kind}.jpg")
         except (OSError, ValueError):
             return None
 
     def path(self, item, kind):
         local = local_artwork(item, kind)
-        return local or (self.cached(identity(item)[0]) if kind == "poster" else None)
+        return local or self.cached(identity(item)[0], kind)
 
     def read(self, url, limit):
         # Provider URLs may use any public CDN, but must never reach LAN services.
@@ -146,7 +148,7 @@ class ArtworkCache:
         results = self.engine.call("search", {"query": title, "site": "__all__"})
         return self.match(results.get("results", []), media_type, title, year)
 
-    def download(self, key, image_url, *, max_size=(1000, 1000)):
+    def download(self, key, image_url, *, kind="poster", max_size=(1000, 1000)):
         data = self.read(image_url, 5 * 1024 * 1024)
         self.directory.mkdir(mode=0o700, exist_ok=True)
         temporary = None
@@ -160,7 +162,7 @@ class ArtworkCache:
                     image.convert("RGB").save(output, "JPEG", quality=85)
                     output.flush()
                     os.fsync(output.fileno())
-            temporary.replace(self.directory / f"{key}-poster.jpg")
+            temporary.replace(self.directory / f"{key}-{kind}.jpg")
         except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
             raise ArtworkError("Provider returned an invalid cover. Covers will retry later.") from None
         finally:
@@ -175,16 +177,30 @@ class ArtworkCache:
             config = settings(db)
             if int(config.get("artwork_retry_at", "0")) > now:
                 return
-            rows = db.execute("""SELECT * FROM media WHERE hidden=0 AND available=1 AND root=?
-                ORDER BY id""", (config.get("videos_path", ""),)).fetchall()
+            rows = db.execute("""SELECT m.*,t.details title_details FROM media m
+                LEFT JOIN media_metadata mm ON mm.media_id=m.id LEFT JOIN title_metadata t ON t.key=mm.title_key
+                WHERE m.hidden=0 AND m.available=1 AND m.root=? ORDER BY m.id""", (config.get("videos_path", ""),)).fetchall()
             retries = dict(db.execute("SELECT key,retry_at FROM artwork").fetchall())
-        groups = {}
+        groups, backdrops = {}, {}
         for row in rows:
             key, media_type, title, year = identity(row)
-            if not title or retries.get(key, 0) > now:
+            if not title:
                 continue
-            if not self.path(row, "poster"):
+            if retries.get(key, 0) <= now and not self.path(row, "poster"):
                 groups.setdefault(key, (media_type, title, year))
+            if row["title_details"] and retries.get("backdrop:" + key, 0) <= now and not self.path(row, "backdrop"):
+                url = json.loads(row["title_details"]).get("backdrop")
+                if isinstance(url, str) and url:
+                    backdrops.setdefault(key, url)
+        for key, url in list(backdrops.items())[:10]:
+            if stop.is_set():
+                return
+            try:
+                self.download(key, url, kind="backdrop", max_size=BACKDROP_SIZE)
+            except ArtworkError:
+                logging.warning("Provider backdrop unavailable; retrying tomorrow")
+                with connect(self.database) as db:
+                    db.execute("INSERT OR REPLACE INTO artwork VALUES(?,?)", ("backdrop:" + key, now + 86400))
         if not groups:
             return
         try:

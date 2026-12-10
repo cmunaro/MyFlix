@@ -29,6 +29,9 @@ def provider_metadata(api, media, numbers):
             for key, value in title_details(info).items():
                 if value:
                     details[key] = value
+            if api.site_name == "streamingcommunity":
+                from .streamingcommunity import image_url
+                details["backdrop"] = image_url(info, api.base_url.rstrip("/"), ("background",)) or ""
         details["seasons"] = {}
         available = {season.number: season for season in scraper.seasons_manager.seasons}
         for number in numbers:
