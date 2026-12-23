@@ -245,8 +245,10 @@ assert.equal(prompt.document.activeElement, prompt.player, 'dismissed prompt rel
 prompt.elements.fullscreen.click();
 prompt.player.currentTime = 970;
 prompt.player.emit('timeupdate');
+assert(prompt.requests.some(r => r.url === '/api/progress/1' && r.watched === true), 'showing the next-episode prompt saves the episode as watched');
 assert.equal(prompt.document.activeElement, prompt.elements['next-prompt'], 'reappearing prompt receives focus in fullscreen');
 prompt.key(13);
+assert(prompt.requests.some(r => r.url === '/api/progress/1' && r.watched === true), 'advancing past an episode saves it as watched');
 assert.equal(prompt.player.getAttribute('data-id'), '2');
 assert.equal(prompt.player.src, '/media/2');
 assert.equal(prompt.player.paused, false, 'selecting up-next starts the episode');

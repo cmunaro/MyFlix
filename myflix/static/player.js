@@ -167,7 +167,7 @@
     var appearing = showNext && upNext.hidden;
     if (!showNext && upNext.contains(document.activeElement)) { player.focus(); }
     upNext.hidden = !showNext;
-    if (appearing) { nextPrompt.focus(); }
+    if (appearing) { nextPrompt.focus(); save(true); }
   }
   function showControls() {
     visible = true;
@@ -291,7 +291,7 @@
     if (!nextId || switchingEpisode) { return; }
     switchingEpisode = true;
     closeTracks(false);
-    save();
+    save(true);
     player.pause();
     render();
     notify('Loading next episode…', 'next');
