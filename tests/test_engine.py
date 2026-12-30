@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -170,6 +171,15 @@ class ManagedEngineTest(unittest.TestCase):
             self.assertIsNone(engine.updates.active())
         with sqlite3.connect(history) as db:
             self.assertEqual(db.execute("SELECT title FROM history").fetchone(), ("Saved download",))
+
+    def test_failure_wakes_the_update_check_at_most_hourly(self):
+        updates = EngineUpdates(Path(self.temp.name) / "state", Path(__file__).resolve().parents[1] / ".vibravid")
+        updates.request_check()
+        self.assertTrue(updates.wake.is_set())
+        updates.wake.clear()
+        updates.last_check = time.monotonic()
+        updates.request_check()
+        self.assertFalse(updates.wake.is_set())
 
 
 if __name__ == "__main__":

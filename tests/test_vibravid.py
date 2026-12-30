@@ -139,6 +139,24 @@ class IntegrationTest(unittest.TestCase):
             VibraVid(self.address, "").call("sites")
 
 
+    def test_engine_failures_request_an_update_check_but_auth_and_probe_do_not(self):
+        Engine.failure = (500, {"error": "boom"})
+        client = VibraVid(self.address, "private-engine-secret")
+        client.on_failure = MagicMock()
+        with self.assertRaises(VibraVidError):
+            client.call("queue")
+        client.on_failure.assert_called_once_with()
+        client.on_failure.reset_mock()
+        with self.assertRaises(VibraVidError):
+            client.call("reserve_update", {})
+        wrong = VibraVid(self.address, "wrong-secret")
+        wrong.on_failure = MagicMock()
+        with self.assertRaises(VibraVidError):
+            wrong.call("sites")
+        client.on_failure.assert_not_called()
+        wrong.on_failure.assert_not_called()
+
+
 class ProviderHeadersTest(unittest.TestCase):
     def test_streamingcommunity_requests_keep_navigation_referers(self):
         runtime = tempfile.TemporaryDirectory()

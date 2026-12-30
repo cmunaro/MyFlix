@@ -6,6 +6,7 @@ import sqlite3
 import tarfile
 import tempfile
 import time
+import threading
 import tomllib
 from contextlib import closing
 from pathlib import Path, PurePosixPath
@@ -16,6 +17,7 @@ from urllib.request import Request, build_opener
 from .vibravid import NoRedirect
 
 CHECK_INTERVAL = 24 * 60 * 60
+FAILURE_CHECK_INTERVAL = 60 * 60
 MAX_ARCHIVE = 48 * 1024 * 1024
 MAX_EXTRACTED = 96 * 1024 * 1024
 TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
@@ -85,6 +87,8 @@ class EngineUpdates:
         self.bundled = bundled
         self.releases = state / "releases"
         self.pending = Queue(maxsize=1)
+        self.wake = threading.Event()
+        self.last_check = 0.0
         self.bundled_version = version("v" + tomllib.loads((bundled / "pyproject.toml").read_text())["project"]["version"])
 
     def marker(self, name):
@@ -149,11 +153,18 @@ class EngineUpdates:
         logging.info("VibraVid %s staged for the next idle download queue", tag)
         return destination
 
+    def request_check(self):
+        """Look for a fixed release soon after the engine fails, at most hourly."""
+        if time.monotonic() - self.last_check >= FAILURE_CHECK_INTERVAL:
+            self.wake.set()
+
     def check(self, stop):
         while not stop.is_set():
+            self.last_check = time.monotonic()
+            self.wake.clear()
             try:
                 if self.pending.empty() and (release := self.stage(stop)):
                     self.pending.put_nowait(release)
             except Exception:
                 logging.warning("Could not stage a VibraVid update", exc_info=True)
-            stop.wait(CHECK_INTERVAL)
+            self.wake.wait(CHECK_INTERVAL)

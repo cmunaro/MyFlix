@@ -28,6 +28,12 @@ class VibraVid:
         self.address = address.rstrip("/") + "/"
         self.secret = secret
         self.instance_id = ""
+        self.on_failure = None  # Called when the engine itself fails, so MyFlix can look for a fixed release.
+
+    def failed(self, action):
+        # The update probe's own reservation failing says nothing about the release.
+        if self.on_failure and action != "reserve_update":
+            self.on_failure()
 
     def call(self, action, body=None):
         if not self.secret:
@@ -54,6 +60,7 @@ class VibraVid:
         except HTTPError as error:
             if error.code in (401, 403):
                 raise VibraVidError("VibraVid rejected authentication. Check the server's shared secret.") from error
+            self.failed(action)
             raise VibraVidError(f"VibraVid returned HTTP {error.code}. Check its service logs before retrying.") from error
         except (URLError, OSError, ValueError) as error:
             if action == "episodes" and (isinstance(error, TimeoutError)
@@ -61,6 +68,7 @@ class VibraVid:
                 raise VibraVidError(
                     "Episode lookup timed out. Try loading the episode list again."
                 ) from error
+            self.failed(action)
             # A timed-out download request may already have queued work. Never
             # retry mutations automatically or expose upstream response content.
             raise VibraVidError("VibraVid is unavailable or returned an invalid response. Check the queue before retrying a download.") from error

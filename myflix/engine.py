@@ -95,6 +95,7 @@ class ManagedEngine:
         try:
             self.updates = EngineUpdates(data / "vibravid", ROOT / ".vibravid")
             self.release = self.updates.active()
+            self.app.extensions["vibravid"].on_failure = self.updates.request_check
             if self.launch(self.release, stop):
                 return self
         except BaseException:
