@@ -202,6 +202,7 @@ VibraVid updates itself to compatible stable releases when no download is runnin
 - **`unable to open database file`:** the data folder isn't writable. In Portainer, check the container's **Inspect → Mounts** and **Config → User**, then fix ownership or set `MYFLIX_UID`/`MYFLIX_GID`.
 - **No QR code:** check `SPOTIFY_CLIENT_ID` and `MYFLIX_HTTPS_HOST`. Native installs also need `qrencode`.
 - **Spotify rejects the redirect:** the Dashboard entry must match exactly, including port and `/spotify/callback`.
+- **Search says it can't load the provider catalogs:** the provider's domain may be blocked by your network's DNS. The container uses `1.1.1.1` and `8.8.8.8` (see `compose.yaml`); if your network blocks those too, use a VPN.
 - **Video won't play:** try MP4/H.264/AAC. The player shows the TV's error.
 
 ## Development
