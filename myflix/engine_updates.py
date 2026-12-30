@@ -102,6 +102,8 @@ class EngineUpdates:
             return None
         if not version(tag):
             raise RuntimeError("The active VibraVid release marker is invalid")
+        if version(tag) <= self.bundled_version:
+            return None  # A rebuilt image already ships this release or a newer one.
         release = self.releases / tag
         if not (release / "source" / "GUI" / "webgui" / "wsgi.py").is_file() or not (release / "state").is_dir():
             raise RuntimeError(f"Active VibraVid release {tag} is missing from the data directory")

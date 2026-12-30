@@ -132,8 +132,8 @@ class ManagedEngineTest(unittest.TestCase):
         with sqlite3.connect(history) as db:
             db.execute("CREATE TABLE history (title TEXT)")
             db.execute("INSERT INTO history VALUES ('Saved download')")
-        failed = engine.updates.releases / "v1.5.1"
-        accepted = engine.updates.releases / "v1.5.2"
+        failed = engine.updates.releases / "v99.0.1"
+        accepted = engine.updates.releases / "v99.0.2"
         for release in (failed, accepted):
             gui = release / "source" / "GUI" / "webgui"
             gui.mkdir(parents=True)
@@ -165,6 +165,9 @@ class ManagedEngineTest(unittest.TestCase):
             terminate.reset_mock()
             self.assertTrue(engine.apply_update(accepted, stop))
             terminate.assert_not_called()
+            # A rebuilt image that bundles a newer engine supersedes the staged release.
+            engine.updates.bundled_version = (99, 0, 2)
+            self.assertIsNone(engine.updates.active())
         with sqlite3.connect(history) as db:
             self.assertEqual(db.execute("SELECT title FROM history").fetchone(), ("Saved download",))
 
