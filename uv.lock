@@ -917,7 +917,7 @@ wheels = [
 
 [[package]]
 name = "vibravid"
-version = "1.5.0"
+version = "1.5.5"
 source = { directory = ".vibravid" }
 dependencies = [
     { name = "bs4" },

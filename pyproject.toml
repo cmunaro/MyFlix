@@ -7,7 +7,7 @@ dependencies = [
     "Flask==3.1.2",
     "waitress==3.0.2",
     "Pillow==13.0.0",
-    "vibravid[gui]==1.5.0",
+    "vibravid[gui]==1.5.5",
     "hypercorn==0.17.3",
     "cryptography==45.0.7",
 ]
@@ -20,4 +20,4 @@ vibravid = { path = ".vibravid" }
 
 [tool.myflix.vibravid]
 repository = "https://github.com/AstraeLabs/VibraVid.git"
-revision = "10f075261258e41369780cc7822e8642b033037a"
+revision = "52fb07b18bb09fcc1f680084b283be5e5822d090"
